@@ -1,0 +1,81 @@
+import { BellRing, Check, ListChecks, Mail, UserPlus } from "lucide-react";
+import { StatusBadge } from "@/components/status-badge";
+import { LEAD_STATUSES } from "@/lib/constants";
+
+const Visual = ({ children }: { children: React.ReactNode }) => (
+  <div aria-hidden="true" className="flex h-44 flex-col justify-center gap-2.5 bg-indigo-50 px-6 text-sm">
+    {children}
+  </div>
+);
+const Row = ({ children }: { children: React.ReactNode }) => <div className="flex items-center gap-2.5 rounded-lg bg-card px-3 py-2 shadow-xs">{children}</div>;
+
+const features = [
+  {
+    icon: UserPlus,
+    title: "Capture every signup",
+    text: "One short form checks the details and saves the lead. The same email address can sign up only once.",
+    visual: (
+      <Visual>
+        {["Full name", "Email address", "Phone number"].map((label) => (
+          <Row key={label}>
+            <Check className="size-4 text-success" /> {label}
+          </Row>
+        ))}
+      </Visual>
+    ),
+  },
+  {
+    icon: ListChecks,
+    title: "See who needs a call",
+    text: "Your team searches the list, opens a lead and changes its status. The numbers on the dashboard follow.",
+    visual: (
+      <Visual>
+        <div className="grid grid-cols-2 gap-3">
+          {LEAD_STATUSES.map((status) => (
+            <Row key={status}>
+              <StatusBadge status={status} className="w-full" />
+            </Row>
+          ))}
+        </div>
+      </Visual>
+    ),
+  },
+  {
+    icon: BellRing,
+    title: "Follow up without thinking about it",
+    text: "A welcome email goes out right after signup. A reminder follows 24 hours later, but only if the lead is still New.",
+    visual: (
+      <Visual>
+        <Row>
+          <Mail className="size-4 text-primary" /> Welcome email <span className="ml-auto text-muted-foreground">Right away</span>
+        </Row>
+        <Row>
+          <BellRing className="size-4 text-violet" /> Reminder <span className="ml-auto text-muted-foreground">After 24 hours</span>
+        </Row>
+      </Visual>
+    ),
+  },
+];
+
+export function Features() {
+  return (
+    <section id="features" className="scroll-mt-20 px-5 py-20 sm:px-8 lg:py-28">
+      <div className="mx-auto max-w-6xl">
+        <h2 className="max-w-xl text-3xl font-semibold tracking-tight sm:text-4xl">From the first signup to a customer, in one place</h2>
+        <div className="mt-12 grid gap-6 lg:grid-cols-3">
+          {features.map(({ icon: Icon, title, text, visual }) => (
+            <article key={title} className="overflow-hidden rounded-xl border bg-card shadow-sm sm:max-lg:grid sm:max-lg:grid-cols-2">
+              {visual}
+              <div className="self-center p-6">
+                <h3 className="flex items-start gap-2.5 text-lg font-semibold tracking-tight">
+                  <Icon aria-hidden="true" className="mt-1 size-5 shrink-0 text-primary" /> {title}
+                </h3>
+                <p className="mt-2 leading-relaxed text-muted-foreground">{text}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
