@@ -1,0 +1,34 @@
+import { fail, ok, readJson, refuseOtherSites, safely, teamOnly } from "@/lib/api";
+import { DuplicateEmailError, listLeads, registerLead } from "@/lib/leads";
+import { clientAddress, takeTry } from "@/lib/rate-limit";
+import { fieldErrors, leadQuerySchema, leadSchema } from "@/lib/validation";
+
+const WINDOW = 10 * 60 * 1000;
+
+/** Public: the signup form. The answer never contains saved lead details. */
+export const POST = safely(async (request) => {
+  const refused = refuseOtherSites(request);
+  if (refused) return refused;
+
+  const parsed = leadSchema.safeParse(await readJson(request));
+  if (!parsed.success) return fail(422, "Please check the form.", { fields: fieldErrors(parsed.error) });
+
+  // Without a trusted proxy every visitor shares one address, so that limit is higher.
+  const limit = process.env.TRUST_PROXY === "true" ? 10 : 60;
+  const tries = await takeTry(`signup:${clientAddress(request.headers)}`, limit, WINDOW);
+  if (!tries.allowed) return fail(429, "Too many signups right now. Please try again in a few minutes.", { retryAfter: tries.retryAfter });
+
+  try {
+    await registerLead(parsed.data);
+  } catch (error) {
+    if (!(error instanceof DuplicateEmailError)) throw error;
+    return fail(409, "Please check the form.", { fields: { email: "This email address is already signed up." } });
+  }
+  return ok({ message: "You are on the list." }, 201);
+});
+
+/** Private: list, search (q), filter (status), sort and page. */
+export const GET = teamOnly(async (request) => {
+  const query = leadQuerySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
+  return ok(await listLeads(query));
+});

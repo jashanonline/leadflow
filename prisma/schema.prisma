@@ -1,0 +1,85 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  PURCHASED
+  LOST
+}
+
+enum EmailType {
+  WELCOME
+  REMINDER
+}
+
+enum DeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  SKIPPED // The lead was no longer New when the reminder was due
+}
+
+model User {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  role           Role     @default(MEMBER)
+  sessionVersion Int      @default(0) // Goes up when the password changes, which ends older sessions
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Lead {
+  id          String     @id @default(cuid())
+  name        String
+  email       String     @unique
+  phone       String
+  phoneDigits String // The same number without spaces and signs, for searching
+  status      LeadStatus @default(NEW)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  emails      EmailLog[]
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+model EmailLog {
+  id             String         @id @default(cuid())
+  leadId         String
+  lead           Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  emailType      EmailType
+  deliveryStatus DeliveryStatus @default(PENDING)
+  scheduledAt    DateTime
+  nextAttemptAt  DateTime // Same as scheduledAt until an attempt fails
+  lockedAt       DateTime? // Set while a worker is sending this email
+  sentAt         DateTime?
+  attemptCount   Int            @default(0)
+  errorMessage   String?
+  createdAt      DateTime       @default(now())
+
+  // One welcome and one reminder for each lead, enforced by the database
+  @@unique([leadId, emailType])
+  @@index([deliveryStatus, nextAttemptAt])
+  @@index([scheduledAt])
+}
+
+model RateLimit {
+  key     String @id
+  count   Int
+  resetAt BigInt
+}
