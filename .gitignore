@@ -1,0 +1,39 @@
+# dependencies and build output
+/node_modules
+/.next/
+/out/
+/coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets: only the example with placeholders is committed
+.env
+.env.*
+!.env.example
+.demo-login.txt
+
+# local databases
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# local tools, test output and logs
+/.tools/
+/.tmp/
+/test-results/
+/playwright-report/
+/playwright/.auth/
+*.log
+
+# editors and systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.vercel
+
+# made by "prisma generate"
+/generated/
