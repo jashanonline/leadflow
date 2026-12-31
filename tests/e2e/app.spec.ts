@@ -52,6 +52,11 @@ const runWorkerOnce = () =>
     env: { ...process.env, SMTP_HOST: "127.0.0.1", SMTP_PORT: "1126", REMINDER_TEST_MODE: "false" },
   });
 
+// The inbox keeps its emails between runs, so start with an empty one.
+test.beforeAll(async () => {
+  expect((await fetch(INBOX + "/messages", { method: "DELETE" })).ok).toBe(true);
+});
+
 test("signup: errors, success, welcome email and duplicate", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Get Early Access" }).click();
