@@ -1,0 +1,302 @@
+# LeadFlow
+
+Capture leads. Track progress. Automate follow-ups.
+
+LeadFlow is a small web app for a team that sells a product. A visitor signs up on the product page, the team sees the new lead in a private dashboard, and the follow-up emails go out by themselves. It is a demo: all people, phone numbers and figures in it are made up, and every email goes to a test inbox on your own computer.
+
+- [Quick start](#quick-start)
+- [What it does](#what-it-does)
+- [Setup in detail](#setup-in-detail)
+- [Emails and the reminder](#emails-and-the-reminder)
+- [Database](#database)
+- [API](#api)
+- [Login and security](#login-and-security)
+- [Tests](#tests)
+- [Problems we met](#problems-we-met)
+- [Troubleshooting](#troubleshooting)
+- [Known limitations](#known-limitations)
+
+## Quick start
+
+You need [Node.js](https://nodejs.org) 22.12 or newer (it includes npm) and Git. Docker is optional.
+
+```bash
+npm install
+npm run setup
+npm run create-admin
+npm run dev:all
+```
+
+`create-admin` asks for a name, an email address and a password of at least 12 characters. Then open:
+
+| Page | Address |
+| --- | --- |
+| Product page | http://localhost:3000 |
+| Team login | http://localhost:3000/login |
+| Test inbox | http://localhost:8025 |
+
+Stop everything with Ctrl+C.
+
+## What it does
+
+1. **Product page** with a signup form for name, email and phone. The form is checked in the browser and again on the server.
+2. **Leads in a database.** Each lead is saved once. A second signup with the same email address is refused.
+3. **Team login.** Only team members with an account can open the dashboard or read leads.
+4. **Dashboard** with live figures, two charts, and a lead list with search, filter, sorting and pages. The status of a lead is New, Contacted, Purchased or Lost.
+5. **Automatic emails.** The welcome email goes out right after signup. A reminder follows 24 hours later, but only if the lead is still New.
+
+### Technology
+
+| Part | Used for |
+| --- | --- |
+| Next.js 16 (App Router), React 19, TypeScript | Pages and API |
+| Tailwind CSS 4, shadcn/ui, Lucide, Geist font | Design |
+| Recharts | Dashboard charts |
+| Prisma 7 with SQLite | Database |
+| Auth.js (`next-auth` 4), bcryptjs | Login |
+| Nodemailer, node-cron, Mailpit | Emails, schedule, test inbox |
+| Zod | Checking input |
+| Vitest, Playwright | Tests |
+
+## Setup in detail
+
+### Settings
+
+`npm run setup` copies `.env.example` to `.env`, writes a new random secret into it, prepares the database and adds 24 made-up leads. You can run it again at any time. It keeps an existing `.env` and existing leads.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `DATABASE_URL` | SQLite file, relative to the project folder | `file:./prisma/dev.db` |
+| `NEXTAUTH_URL` | Address of the app | `http://localhost:3000` |
+| `NEXTAUTH_SECRET` | Signs the login sessions | made by `npm run setup` |
+| `SMTP_HOST`, `SMTP_PORT` | Mail server | `127.0.0.1`, `1025` (Mailpit) |
+| `SMTP_USER`, `SMTP_PASS` | Login for the mail server | empty |
+| `EMAIL_FROM` | Sender | `LeadFlow <hello@leadflow.test>` |
+| `ALLOW_EXTERNAL_SMTP` | Must be `true` before mail can leave this computer | `false` |
+| `REMINDER_TEST_MODE` | `true`: reminder after 1 minute. Ignored in production | `false` |
+| `TRUST_PROXY` | `true` only behind a proxy that sets `X-Forwarded-For` | `false` |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | For `create-admin` without questions | empty |
+
+`.env` is ignored by Git. Never commit it.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run setup` | Settings, database and made-up leads |
+| `npm run create-admin` | Creates a team login, or changes its password |
+| `npm run dev:all` | Website, email worker and test inbox together |
+| `npm run dev:fast` | The same, with the reminder after 1 minute |
+| `npm run dev` | Website only |
+| `npm run worker` | Email worker only |
+| `npm run mailpit` | Test inbox only |
+| `npm run db:migrate` | Applies the database migrations |
+| `npm run db:seed` | Adds the made-up leads that are missing |
+| `npm run db:studio` | Opens the database in the browser |
+| `npm run test` | Unit and API tests |
+| `npm run test:e2e` | Builds the app and tests it in a real browser |
+| `npm run lint`, `npm run typecheck` | Code checks |
+| `npm run build` | Production build |
+| `npm run start:all` | Built website, worker and test inbox |
+
+### Team accounts
+
+There is no public registration. Run `npm run create-admin` for each team member. Running it again for the same email address changes the password and ends that person's older sessions.
+
+To create an account without questions, put `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`, run the command, and then remove the password from the file.
+
+## Emails and the reminder
+
+### Test inbox
+
+Mailpit catches every email and shows it at http://localhost:8025. Nothing is delivered to a real person. `npm run dev:all` starts it. The first time, it downloads the official Mailpit release (about 10 MB) into `.tools/` and compares it with a known checksum.
+
+If you prefer Docker, start Mailpit with `docker compose up -d` and then run `npm run dev:all`, which uses the one that is already running.
+
+### See the reminder in 1 minute
+
+1. Stop the app if it is running, then start it with `npm run dev:fast`.
+2. Sign up on the product page with made-up details, for example `alex@example.test`.
+3. Open http://localhost:8025. The welcome email is there within a few seconds.
+4. Leave the lead on New. The reminder arrives after 1 to 2 minutes, because the worker looks once a minute.
+5. Sign up a second person and change that lead to Contacted within the first minute. No reminder arrives, and Email Activity shows it as Skipped.
+
+The delay is saved with each lead at signup, so leads from a normal run keep their 24 hours.
+
+### How it works
+
+```mermaid
+flowchart TD
+    A[Visitor signs up] --> B[Save the lead as New<br/>with a welcome job and a reminder job]
+    B --> C[Send the welcome email]
+    B --> D[Reminder waits 24 hours in the database]
+    D --> E{Worker, every minute:<br/>is it due?}
+    E -- no --> D
+    E -- yes --> F{Is the lead still New?}
+    F -- no --> G[Skipped]
+    F -- yes --> H[Send the reminder]
+    C --> I{Accepted by the mail server?}
+    H --> I
+    I -- yes --> J[Sent]
+    I -- temporary problem --> K[Try again after 1, 5, 15 and 60 minutes]
+    K --> I
+    I -- refused, or 5 attempts --> L[Failed]
+```
+
+- The lead and both email jobs are saved in one step, so a lead never exists without its emails.
+- The website sends the welcome email right after it answers the visitor. If that fails, the worker does it.
+- The worker is a separate program. All its state is in the database, so it continues where it stopped. After a restart it first sends what is overdue.
+- Before sending, a worker claims the job in the database. Two workers can not take the same job.
+- An email that was being sent when a worker stopped is tried again after 5 minutes.
+- All times are saved in UTC. The dashboard shows them in your time zone.
+
+## Database
+
+```mermaid
+erDiagram
+    Lead ||--o{ EmailLog : "has"
+    Lead {
+        string id PK
+        string name
+        string email UK
+        string phone
+        string phoneDigits "for searching"
+        enum status "NEW, CONTACTED, PURCHASED, LOST"
+        datetime createdAt
+        datetime updatedAt
+    }
+    EmailLog {
+        string id PK
+        string leadId FK
+        enum emailType "WELCOME, REMINDER"
+        enum deliveryStatus "PENDING, PROCESSING, SENT, FAILED, SKIPPED"
+        datetime scheduledAt
+        datetime nextAttemptAt
+        datetime lockedAt
+        datetime sentAt
+        int attemptCount
+        string errorMessage
+        datetime createdAt
+    }
+    User {
+        string id PK
+        string name
+        string email UK
+        string passwordHash
+        enum role "ADMIN, MEMBER"
+        int sessionVersion
+        datetime createdAt
+        datetime updatedAt
+    }
+    RateLimit {
+        string key PK
+        int count
+        bigint resetAt
+    }
+```
+
+- One lead has at most one email of each type. The database enforces this with a unique rule on `leadId` and `emailType`.
+- Deleting a lead deletes its email records.
+- `User` holds team accounts, and `RateLimit` counts recent signups and login attempts. Neither is linked to leads.
+
+After changing `prisma/schema.prisma`, create a migration with `npm run db:migrate:dev -- --name what_changed`.
+
+## API
+
+Answers are JSON. Private addresses need the login cookie and answer `401` without it.
+
+| Method and address | Access | Purpose |
+| --- | --- | --- |
+| `POST /api/leads` | public | Sign up: `{ "name", "email", "phone" }` |
+| `GET /api/leads` | team | List. Options: `q`, `status`, `sort` (`newest`, `oldest`), `page`, `pageSize` |
+| `GET /api/leads/:id` | team | One lead with its emails |
+| `PATCH /api/leads/:id` | team | Change the status: `{ "status": "CONTACTED" }` |
+| `GET /api/stats` | team | Dashboard figures. Option: `days` (`7` or `30`) |
+| `GET /api/emails` | team | Email activity. Options: `q`, `type`, `status`, `page`, `pageSize` |
+| `/api/auth/*` | public | Login and logout, handled by Auth.js |
+
+| Code | Meaning |
+| --- | --- |
+| `201` | Lead saved |
+| `401` | Not logged in |
+| `403` | The request came from another website |
+| `404` | No such lead |
+| `409` | The email address is already signed up |
+| `415`, `422` | Not JSON, or a field is wrong. `fields` names the fields |
+| `429` | Too many tries. Wait and try again |
+
+## Login and security
+
+1. The login form sends the email and password to Auth.js.
+2. The password is compared with a bcrypt hash. The password itself is never saved.
+3. Auth.js sets a signed cookie that JavaScript can not read. It is valid for 8 hours.
+4. Every dashboard page and private API reads the account again. A removed account or a changed password ends access at once.
+5. Logout removes the cookie.
+
+Also in place:
+
+- The same message for an unknown email and a wrong password.
+- At most 10 login tries for each email address and 50 for each network address in 15 minutes, and a limit on signups.
+- Requests that change data are accepted only from the app's own address.
+- All database access goes through Prisma, with values kept apart from the SQL.
+- Text from the form is escaped on pages and in emails.
+- The app listens on this computer only (`localhost`).
+- Passwords, secrets, `.env` files and databases are ignored by Git.
+
+## Folders
+
+```
+app/            pages and API routes
+components/     landing, dashboard, forms and ui (shadcn/ui)
+emails/         welcome and reminder templates
+lib/            database, login, validation, email engine
+workers/        email worker
+prisma/         schema, migrations and made-up leads
+scripts/        setup, create-admin, mailpit
+tests/unit/     unit and API tests
+tests/e2e/      browser tests
+```
+
+## Tests
+
+```bash
+npm run lint
+npm run typecheck
+npm run test
+npx playwright install chromium
+npm run test:e2e
+```
+
+- `npm run test` uses its own empty database and a simulated clock. It covers signup, search, status changes, figures, login limits, and the reminder before and after 24 hours, including failures and restarts.
+- `npm run test:e2e` starts the built app on port 3100 with its own database and Mailpit, so your own data is not touched. Stop `npm run start` before you run it, because it builds the app again.
+
+## Problems we met
+
+| Problem | Fix |
+| --- | --- |
+| Nodemailer 7 had known security problems. | Use version 11 and tell npm to use it for `next-auth` too (`overrides` in `package.json`). |
+| The Prisma 6 command line tool depended on packages with known security problems. | Move to Prisma 7. It needs a database adapter and `prisma.config.ts`. Two of its own packages are still raised through `overrides`. |
+| npm 11 does not run install scripts by default, so SQLite was not ready. | Allow the four packages that need it, by exact version (`allowScripts` in `package.json`). |
+| Vitest did not accept the type package that came with the project template. | Raise `@types/node` to version 24. |
+| On a tablet the three feature cards were too narrow, and on a phone the details panel covered only part of the screen. | Found in screenshots. The cards now stack below 1024 px, and the panel fills a phone screen. |
+| The browser tests refused to start because an older test server still used port 3100. | Stop the older server. The tests now always start their own. |
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| `DATABASE_URL is missing` | Run `npm run setup`. |
+| Port 3000 is already in use | Stop the other program, or run `npm run dev -- -p 3005` and set `NEXTAUTH_URL` to the same address. |
+| Login fails although the password is right | Open the app at exactly the address in `NEXTAUTH_URL`. After 10 wrong tries, wait 15 minutes. |
+| Emails stay on Pending | The worker or Mailpit is not running. Use `npm run dev:all`. |
+| Email Activity says emails are late | Start the worker with `npm run worker`. |
+| The Mailpit download is blocked | Install Mailpit yourself, or use `docker compose up -d`. |
+| You want to start again from zero | Stop the app, delete `prisma/dev.db` and the files whose names start with it, and run `npm run setup` and `npm run create-admin`. |
+
+## Known limitations
+
+- It is made for one computer. For the internet it needs HTTPS, a real mail service, and hosting that keeps the SQLite file and runs the worker.
+- If the worker stops in the moment between the mail server accepting an email and the database saving that, the email is sent again. Both copies have the same Message-ID.
+- The reminder goes out within a minute after the 24 hours are over, not on the exact second.
+- `ADMIN` and `MEMBER` accounts have the same rights in this version.
+- The chart groups signups by days in UTC.
