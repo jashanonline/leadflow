@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { fail, ok, readJson, refuseOtherSites, safely, teamOnly } from "@/lib/api";
+import { processDueJobs } from "@/lib/email-jobs";
 import { DuplicateEmailError, listLeads, registerLead } from "@/lib/leads";
 import { clientAddress, takeTry } from "@/lib/rate-limit";
 import { fieldErrors, leadQuerySchema, leadSchema } from "@/lib/validation";
@@ -19,7 +21,9 @@ export const POST = safely(async (request) => {
   if (!tries.allowed) return fail(429, "Too many signups right now. Please try again in a few minutes.", { retryAfter: tries.retryAfter });
 
   try {
-    await registerLead(parsed.data);
+    const lead = await registerLead(parsed.data);
+    // Send the welcome email after the answer. If this fails, the worker takes over.
+    after(() => processDueJobs({ leadId: lead.id, type: "WELCOME" }).catch(() => console.error("The welcome email waits for the worker.")));
   } catch (error) {
     if (!(error instanceof DuplicateEmailError)) throw error;
     return fail(409, "Please check the form.", { fields: { email: "This email address is already signed up." } });
