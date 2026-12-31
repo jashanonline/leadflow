@@ -279,6 +279,7 @@ npm run test:e2e
 | npm 11 does not run install scripts by default, so SQLite was not ready. | Allow the four packages that need it, by exact version (`allowScripts` in `package.json`). |
 | Vitest did not accept the type package that came with the project template. | Raise `@types/node` to version 24. |
 | On a tablet the three feature cards were too narrow, and on a phone the details panel covered only part of the screen. | Found in screenshots. The cards now stack below 1024 px, and the panel fills a phone screen. |
+| Letters disappeared from the search box when someone typed slowly. | The box no longer copies the older search from the address bar while someone is typing. A browser test covers it. |
 | The browser tests refused to start because an older test server still used port 3100. | Stop the older server. The tests now always start their own. |
 
 ## Troubleshooting

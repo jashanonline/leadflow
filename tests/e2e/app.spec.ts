@@ -144,6 +144,20 @@ test("leads: search, filter, sort, pages, status, details and statistics", async
   await expect(page.getByText(/in the last 7 days/)).toBeVisible();
 });
 
+test("search keeps every letter when someone types slowly on a slow connection", async ({ page }) => {
+  await logIn(page);
+  await page.goto("/dashboard/leads");
+  await page.route("**/dashboard/leads?*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  const box = page.getByRole("searchbox");
+  await box.pressSequentially("hannah pierce", { delay: 420 });
+  await expect(page).toHaveURL(/q=hannah\+pierce/);
+  await expect(box).toHaveValue("hannah pierce");
+  await expect(page.getByRole("table").locator("tbody tr")).toHaveCount(1);
+});
+
 test("a failed save says so and keeps the old status", async ({ page }) => {
   await logIn(page);
   await page.goto("/dashboard/leads?q=okafor");

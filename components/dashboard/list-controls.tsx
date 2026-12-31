@@ -12,9 +12,10 @@ export function SearchBox({ value, label, placeholder, change }: { value: string
   const [text, setText] = useState(value);
   const [known, setKnown] = useState(value);
   if (value !== known) {
-    // The address changed from outside, for example with the back button.
+    // Follow a change from outside, such as the back button. While someone is typing, the
+    // address is behind the box, and following it would remove the newest letters.
+    if (text.trim() === known) setText(value);
     setKnown(value);
-    if (value !== text.trim()) setText(value);
   }
   useEffect(() => {
     if (text.trim() === value) return;
