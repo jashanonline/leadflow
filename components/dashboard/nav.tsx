@@ -1,0 +1,56 @@
+"use client";
+
+import { LayoutDashboard, LoaderCircle, LogOut, Mail, Users } from "lucide-react";
+import { signOut } from "next-auth/react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Logo } from "@/components/logo";
+import { cn } from "@/lib/utils";
+
+const links = [
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard/leads", label: "All Leads", icon: Users },
+  { href: "/dashboard/emails", label: "Email Activity", icon: Mail },
+];
+const item = "flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors";
+
+export function DashboardNav({ onNavigate }: { onNavigate?: () => void }) {
+  const path = usePathname();
+  const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
+
+  async function logOut() {
+    setLeaving(true);
+    try {
+      await signOut({ redirect: false });
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setLeaving(false);
+      toast.error("You are still logged in. Check your connection and try again.");
+    }
+  }
+
+  return (
+    <div className="flex h-full flex-col p-4">
+      <Link href="/dashboard" onClick={onNavigate} aria-label="LeadFlow dashboard" className="mb-7 px-2 pt-1">
+        <Logo />
+      </Link>
+      <nav aria-label="Dashboard" className="grid gap-1">
+        {links.map(({ href, label, icon: Icon }) => {
+          const active = path === href;
+          return (
+            <Link key={href} href={href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={cn(item, active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+              <Icon aria-hidden="true" className="size-4.5" /> {label}
+            </Link>
+          );
+        })}
+      </nav>
+      <button type="button" onClick={logOut} disabled={leaving} className={cn(item, "mt-auto cursor-pointer text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50")}>
+        {leaving ? <LoaderCircle aria-hidden="true" className="size-4.5 animate-spin" /> : <LogOut aria-hidden="true" className="size-4.5" />} Logout
+      </button>
+    </div>
+  );
+}
