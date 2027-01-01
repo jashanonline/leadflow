@@ -205,14 +205,16 @@ test("pipeline: dragging a card changes the status and a failed save puts it bac
   await page.getByRole("link", { name: "Pipeline" }).click();
   const column = (name: string) => page.getByRole("region", { name, exact: true });
   const card = (name: string) => page.getByRole("listitem").filter({ hasText: name });
-  await card("Priya Nair").dragTo(column("Contacted"));
+  // The middle of a card can be its status control, which opens a menu instead.
+  const corner = { x: 8, y: 8 };
+  await card("Priya Nair").dragTo(column("Contacted"), { sourcePosition: corner });
   await expect(page.getByText("Priya Nair is now Contacted.")).toBeVisible();
   await expect(column("Contacted").getByText("Priya Nair")).toBeVisible();
   await page.reload();
   await expect(column("Contacted").getByText("Priya Nair")).toBeVisible();
 
   await page.route("**/api/leads/*", (route) => (route.request().method() === "PATCH" ? route.fulfill({ status: 422, json: { error: "Please try again." } }) : route.continue()));
-  await card("Priya Nair").dragTo(column("Lost"));
+  await card("Priya Nair").dragTo(column("Lost"), { sourcePosition: corner });
   await expect(page.getByText("The status of Priya Nair was not changed.")).toBeVisible();
   await expect(column("Contacted").getByText("Priya Nair")).toBeVisible();
 });
@@ -261,6 +263,12 @@ test("a lead from start to end: add, note, owner, follow-up, edit, export, delet
   const text = readFileSync(await (await download).path(), "utf8");
   expect(text.trim().split("\r\n")).toHaveLength(2);
   expect(text).toContain("Walter Innes,walter@example.test");
+
+  // The owner's name stays inside the card, also when the columns are narrow.
+  await page.getByRole("link", { name: "Pipeline" }).click();
+  const owned = page.getByRole("listitem").filter({ hasText: "Walter Innes" });
+  await expect(owned.getByText("Demo Team")).toBeVisible();
+  expect(await owned.evaluate((card) => card.scrollWidth - card.clientWidth)).toBe(0);
 
   await page.getByRole("link", { name: "Overview" }).click();
   await page.getByRole("region", { name: /Follow up today/ }).getByRole("link", { name: "Walter Innes" }).click();

@@ -93,9 +93,9 @@ export function BoardView({ board, owners, isAdmin, query }: Props) {
                     <p className="truncate text-muted-foreground">{lead.phone}</p>
                   </div>
                   <FollowUpDay lead={lead} />
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <StatusSelect lead={lead} />
-                    <span className="truncate text-muted-foreground">{lead.owner?.name ?? "No owner"}</span>
+                    <span className="max-w-full truncate text-muted-foreground">{lead.owner?.name ?? "No owner"}</span>
                   </div>
                 </li>
               ))}
