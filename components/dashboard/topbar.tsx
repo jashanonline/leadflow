@@ -8,9 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
-const TITLES: Record<string, string> = { "/dashboard": "Overview", "/dashboard/leads": "All Leads", "/dashboard/emails": "Email Activity" };
+const TITLES: Record<string, string> = { "/dashboard": "Overview", "/dashboard/pipeline": "Pipeline", "/dashboard/leads": "All Leads", "/dashboard/team": "Team", "/dashboard/account": "My Account", "/dashboard/emails": "Email Activity" };
 
-export function Topbar({ name }: { name: string }) {
+export function Topbar({ name, isAdmin }: { name: string; isAdmin: boolean }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -27,11 +27,11 @@ export function Topbar({ name }: { name: string }) {
         <SheetContent side="left" className="w-64 gap-0">
           <SheetTitle className="sr-only">Menu</SheetTitle>
           <SheetDescription className="sr-only">Pages of the dashboard</SheetDescription>
-          <DashboardNav onNavigate={() => setOpen(false)} />
+          <DashboardNav isAdmin={isAdmin} onNavigate={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
       <h1 className="mr-auto truncate text-lg font-semibold tracking-tight">{TITLES[path] ?? "Dashboard"}</h1>
-      {path !== "/dashboard/leads" && (
+      {path !== "/dashboard/leads" && path !== "/dashboard/pipeline" && (
         <form
           role="search"
           className="relative hidden w-64 sm:block"

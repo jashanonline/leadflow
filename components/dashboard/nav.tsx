@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboard, LoaderCircle, LogOut, Mail, Users } from "lucide-react";
+import { CircleUser, Columns3, LayoutDashboard, LoaderCircle, LogOut, Mail, ShieldCheck, Users } from "lucide-react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -11,12 +11,15 @@ import { cn } from "@/lib/utils";
 
 const links = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard/pipeline", label: "Pipeline", icon: Columns3 },
   { href: "/dashboard/leads", label: "All Leads", icon: Users },
   { href: "/dashboard/emails", label: "Email Activity", icon: Mail },
+  { href: "/dashboard/team", label: "Team", icon: ShieldCheck, admin: true },
+  { href: "/dashboard/account", label: "My Account", icon: CircleUser },
 ];
 const item = "flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors";
 
-export function DashboardNav({ onNavigate }: { onNavigate?: () => void }) {
+export function DashboardNav({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate?: () => void }) {
   const path = usePathname();
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
@@ -39,7 +42,7 @@ export function DashboardNav({ onNavigate }: { onNavigate?: () => void }) {
         <Logo />
       </Link>
       <nav aria-label="Dashboard" className="grid gap-1">
-        {links.map(({ href, label, icon: Icon }) => {
+        {links.filter((link) => !link.admin || isAdmin).map(({ href, label, icon: Icon }) => {
           const active = path === href;
           return (
             <Link key={href} href={href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={cn(item, active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { AcquisitionChart, StatusChart } from "@/components/dashboard/charts";
+import { FollowUps } from "@/components/dashboard/follow-up";
 import { LocalTime } from "@/components/dashboard/local-time";
 import { StatCards } from "@/components/dashboard/stat-cards";
 import { StatusBadge } from "@/components/status-badge";
-import { getStats, listLeads } from "@/lib/leads";
+import { getStats, listFollowUps, listLeads } from "@/lib/leads";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { daysSchema, leadQuerySchema } from "@/lib/validation";
@@ -11,13 +12,14 @@ import { daysSchema, leadQuerySchema } from "@/lib/validation";
 const panel = "min-w-0 rounded-xl border bg-card shadow-sm";
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<{ days?: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const days = daysSchema.parse(Number((await searchParams).days));
-  const [stats, { leads }] = await Promise.all([getStats(days), listLeads(leadQuerySchema.parse({ pageSize: 6 }))]);
+  const [stats, { leads }, followUps] = await Promise.all([getStats(days), listLeads(leadQuerySchema.parse({ pageSize: 6 })), listFollowUps()]);
 
   return (
     <div className="grid gap-6">
       <StatCards stats={stats} />
+      <FollowUps leads={followUps} userId={user.id} />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
         <section className={cn(panel, "p-5 sm:p-6")}>
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -55,7 +57,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               {leads.map((lead) => (
                 <tr key={lead.id}>
                   <td className="max-w-0 py-3 pr-3 pl-5 sm:w-2/5 sm:pl-6">
-                    <Link href={`/dashboard/leads?q=${encodeURIComponent(lead.email)}`} className="block truncate font-medium hover:text-primary">{lead.name}</Link>
+                    <Link href={`/dashboard/leads?lead=${lead.id}`} className="block truncate font-medium hover:text-primary">{lead.name}</Link>
                     <span className="block truncate text-muted-foreground">{lead.email}</span>
                   </td>
                   <td className="hidden px-3 text-muted-foreground md:table-cell">{lead.phone}</td>

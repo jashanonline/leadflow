@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { expect, test as base, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 
@@ -73,11 +74,11 @@ test("signup: errors, success, welcome email and duplicate", async ({ page }) =>
 });
 
 test("private pages and APIs are closed without a login", async ({ page, request }) => {
-  for (const path of ["/dashboard", "/dashboard/leads", "/dashboard/emails"]) {
+  for (const path of ["/dashboard", "/dashboard/leads", "/dashboard/emails", "/dashboard/pipeline", "/dashboard/team", "/dashboard/account"]) {
     await page.goto(path);
     await expect(page).toHaveURL("/login");
   }
-  for (const path of ["/api/leads", "/api/leads/x", "/api/stats", "/api/emails"]) expect((await request.get(path)).status(), path).toBe(401);
+  for (const path of ["/api/leads", "/api/leads/x", "/api/stats", "/api/emails", "/api/leads/export", "/api/team"]) expect((await request.get(path)).status(), path).toBe(401);
   expect((await request.patch("/api/leads/x", { data: { status: "LOST" } })).status()).toBe(401);
 });
 
@@ -199,6 +200,119 @@ test("reminder: only after 24 hours, only for New leads, only once, by a separat
   await expect(page.getByRole("table").getByText("no longer New")).toBeVisible();
 });
 
+test("pipeline: dragging a card changes the status and a failed save puts it back", async ({ page }) => {
+  await logIn(page);
+  await page.getByRole("link", { name: "Pipeline" }).click();
+  const column = (name: string) => page.getByRole("region", { name, exact: true });
+  const card = (name: string) => page.getByRole("listitem").filter({ hasText: name });
+  await card("Priya Nair").dragTo(column("Contacted"));
+  await expect(page.getByText("Priya Nair is now Contacted.")).toBeVisible();
+  await expect(column("Contacted").getByText("Priya Nair")).toBeVisible();
+  await page.reload();
+  await expect(column("Contacted").getByText("Priya Nair")).toBeVisible();
+
+  await page.route("**/api/leads/*", (route) => (route.request().method() === "PATCH" ? route.fulfill({ status: 422, json: { error: "Please try again." } }) : route.continue()));
+  await card("Priya Nair").dragTo(column("Lost"));
+  await expect(page.getByText("The status of Priya Nair was not changed.")).toBeVisible();
+  await expect(column("Contacted").getByText("Priya Nair")).toBeVisible();
+});
+
+test("a lead from start to end: add, note, owner, follow-up, edit, export, delete", async ({ page }) => {
+  await logIn(page);
+  await page.goto("/dashboard/leads");
+  await page.getByRole("button", { name: "Add lead" }).click();
+  const form = page.getByRole("dialog", { name: "Add a lead" });
+  await form.getByRole("button", { name: "Add lead" }).click();
+  await expect(form.getByText("Enter your full name.")).toBeVisible();
+  await form.getByLabel("Full Name").fill("Walter Inn");
+  await form.getByLabel("Email Address").fill("walter@example.test");
+  await form.getByLabel("Phone Number").fill("(555) 555-0188");
+  await form.getByRole("button", { name: "Add lead" }).click();
+  await expect(page.getByText("Walter Inn is added.")).toBeVisible();
+
+  await page.getByRole("button", { name: "View details of Walter Inn" }).click();
+  const panel = page.getByRole("dialog", { name: "Walter Inn" });
+  await expect(panel.getByText("No automatic emails for this lead.")).toBeVisible();
+  await panel.getByLabel("New note").fill("Came by the shop.");
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(panel.getByLabel("History").getByText("Came by the shop.")).toBeVisible();
+  await panel.getByRole("combobox", { name: "Owner" }).click();
+  await page.getByRole("option", { name: "Demo Team" }).click();
+  await expect(panel.getByText("Assigned the lead to Demo Team")).toBeVisible();
+  const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
+  await panel.getByLabel("Follow up on").fill(today);
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel.getByText(/Planned a follow-up for/)).toBeVisible();
+  await panel.getByRole("button", { name: "Edit details" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit contact details" });
+  await edit.getByLabel("Full Name").fill("Walter Innes");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(edit).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "Walter Innes" }).getByText("Changed the name")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  await page.getByRole("combobox", { name: "Filter by owner" }).click();
+  await page.getByRole("option", { name: "My leads" }).click();
+  await expect(page).toHaveURL(/owner=me/);
+  await expect(page.getByRole("table").locator("tbody tr")).toHaveCount(1);
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Export CSV" }).click();
+  const text = readFileSync(await (await download).path(), "utf8");
+  expect(text.trim().split("\r\n")).toHaveLength(2);
+  expect(text).toContain("Walter Innes,walter@example.test");
+
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("region", { name: /Follow up today/ }).getByRole("link", { name: "Walter Innes" }).click();
+  const again = page.getByRole("dialog", { name: "Walter Innes" });
+  await again.getByRole("button", { name: "Delete lead" }).click();
+  await page.getByRole("dialog", { name: "Delete Walter Innes?" }).getByRole("button", { name: "Delete lead" }).click();
+  await expect(page.getByText("Walter Innes is deleted.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("team: an admin adds a member, who has fewer rights and can change the password", async ({ page, browser }) => {
+  const first = PASSWORD + "-member";
+  await logIn(page);
+  await page.getByRole("link", { name: "Team", exact: true }).click();
+  await page.getByRole("button", { name: "Add team member" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel("Name").fill("Kim Park");
+  await form.getByLabel("Email").fill("kim@example.test");
+  await form.getByLabel(/Password/).fill(first);
+  await form.getByRole("button", { name: "Add member" }).click();
+  await expect(page.getByText("Kim Park can log in now.")).toBeVisible();
+
+  const context = await browser.newContext();
+  const kim = await context.newPage();
+  await kim.goto("/login");
+  await kim.getByLabel("Email").fill("kim@example.test");
+  await kim.getByLabel("Password", { exact: true }).fill(first);
+  await kim.getByRole("button", { name: "Log in" }).click();
+  await expect(kim).toHaveURL("/dashboard");
+  await expect(kim.getByRole("link", { name: "Team", exact: true })).toHaveCount(0);
+  await kim.goto("/dashboard/team");
+  await expect(kim).toHaveURL("/dashboard");
+  await kim.getByRole("link", { name: "My Account" }).click();
+  await kim.getByLabel("Current password").fill("not the password");
+  await kim.getByLabel("New password (at least 12 characters)").fill(first + "2");
+  await kim.getByLabel("New password again").fill(first + "2");
+  await kim.getByRole("button", { name: "Change password" }).click();
+  await expect(kim.getByText("The current password is not correct.")).toBeVisible();
+  await kim.getByLabel("Current password").fill(first);
+  await kim.getByRole("button", { name: "Change password" }).click();
+  await expect(kim.getByText("Your password is changed.")).toBeVisible();
+  await kim.goto("/dashboard/leads");
+  await expect(kim).toHaveURL("/dashboard/leads");
+
+  await page.getByRole("button", { name: "Remove Kim Park" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove account" }).click();
+  await expect(page.getByText("Kim Park is removed.")).toBeVisible();
+  await kim.goto("/dashboard/leads");
+  await expect(kim).toHaveURL("/login");
+  await context.close();
+});
+
 for (const [name, width] of [["phone", 375], ["tablet", 820], ["desktop", 1440]] as const) {
   test(`layout on a ${name}: nothing is wider than the screen`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
@@ -211,7 +325,7 @@ for (const [name, width] of [["phone", 375], ["tablet", 820], ["desktop", 1440]]
     await check("/login");
     await check("/no-such-page");
     await logIn(page);
-    for (const path of ["/dashboard", "/dashboard/leads", "/dashboard/emails"]) await check(path);
+    for (const path of ["/dashboard", "/dashboard/pipeline", "/dashboard/leads", "/dashboard/emails", "/dashboard/team", "/dashboard/account"]) await check(path);
   });
 }
 

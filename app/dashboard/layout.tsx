@@ -11,11 +11,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh border-r bg-card lg:block">
-        <DashboardNav />
+        <DashboardNav isAdmin={user.role === "ADMIN"} />
       </aside>
       <div className="min-w-0">
-        <Topbar name={user.name} />
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <Topbar name={user.name} isAdmin={user.role === "ADMIN"} />
+        <main className="mx-auto max-w-[90rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
       </div>
       <AutoRefresh />
     </div>

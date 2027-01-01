@@ -1,4 +1,4 @@
-import { BellRing, Check, ListChecks, Mail, UserPlus } from "lucide-react";
+import { BellRing, CalendarClock, Check, Columns3, GripVertical, ListChecks, Mail, MessageSquareText, UserPlus } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { LEAD_STATUSES } from "@/lib/constants";
 
@@ -52,6 +52,39 @@ const features = [
         <Row>
           <BellRing className="size-4 text-violet" /> Reminder <span className="ml-auto text-muted-foreground">After 24 hours</span>
         </Row>
+      </Visual>
+    ),
+  },
+  {
+    icon: Columns3,
+    title: "Move leads across the board",
+    text: "The pipeline shows every lead in its column. Drag a card when something changes, or use the menu on your phone.",
+    visual: (
+      <Visual>
+        <Row><GripVertical className="size-4 text-muted-foreground" /> Marcus Lee <StatusBadge status="CONTACTED" className="ml-auto" /></Row>
+        <Row><GripVertical className="size-4 text-muted-foreground" /> Sofia Reyes <StatusBadge status="PURCHASED" className="ml-auto" /></Row>
+      </Visual>
+    ),
+  },
+  {
+    icon: MessageSquareText,
+    title: "Remember every conversation",
+    text: "Write a note after each call. The history shows who changed what and when, so anyone can take over.",
+    visual: (
+      <Visual>
+        <Row>Asked for the price list</Row>
+        <Row>Changed to Contacted <span className="ml-auto text-muted-foreground">Kim</span></Row>
+      </Visual>
+    ),
+  },
+  {
+    icon: CalendarClock,
+    title: "Know who to call today",
+    text: "Give a lead an owner and a follow-up date. The overview lists today's calls and the ones that are late.",
+    visual: (
+      <Visual>
+        <Row>Hannah Pierce <span className="ml-auto font-medium text-amber-800">Today</span></Row>
+        <Row>Omar Haddad <span className="ml-auto font-medium text-red-700">Overdue</span></Row>
       </Visual>
     ),
   },
