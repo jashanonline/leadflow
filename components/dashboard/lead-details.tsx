@@ -1,14 +1,16 @@
 "use client";
 
-import { LoaderCircle, Pencil, Trash2 } from "lucide-react";
+import { LoaderCircle, Mail, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/dashboard/confirm";
+import { EmailDialog } from "@/components/dashboard/email-dialog";
 import { LeadForm } from "@/components/dashboard/lead-form";
 import { LocalTime } from "@/components/dashboard/local-time";
 import { StatusSelect } from "@/components/dashboard/status-select";
 import { useSend } from "@/components/dashboard/use-send";
+import { TagEditor, ValueInput } from "@/components/dashboard/value-and-tags";
 import { DeliveryBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,16 +18,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { EMAIL_TYPE_LABELS, type ActivityType, type DeliveryStatus, type EmailType, type LeadStatus } from "@/lib/constants";
+import { EMAIL_TYPE_LABELS, LOST_LABELS, SOURCE_LABELS, type ActivityType, type DeliveryStatus, type EmailType, type LeadSource, type LeadStatus, type LostReason } from "@/lib/constants";
 import type { Owner } from "@/lib/team";
 
 type Details = {
   id: string; name: string; email: string; phone: string; status: LeadStatus; createdAt: string; updatedAt: string;
-  source: "WEBSITE" | "MANUAL"; owner: Owner | null; followUpOn: string | null;
+  value: number | null; tags: string; lostReason: LostReason | null; utmSource: string | null; utmCampaign: string | null; unsubscribedAt: string | null;
+  source: LeadSource; owner: Owner | null; followUpOn: string | null;
   activities: { id: string; type: ActivityType; text: string; author: string; createdAt: string }[];
-  emails: { id: string; emailType: EmailType; deliveryStatus: DeliveryStatus; scheduledAt: string; sentAt: string | null; errorMessage: string | null }[];
+  emails: { id: string; emailType: EmailType; deliveryStatus: DeliveryStatus; scheduledAt: string; sentAt: string | null; errorMessage: string | null; subject: string | null; body: string | null }[];
 };
-type Props = { id: string | null; owners: Owner[]; isAdmin: boolean; onClose: () => void };
+type Props = { id: string | null; owners: Owner[]; isAdmin: boolean; userName: string; onClose: () => void };
 
 export function LeadDetails({ id, onClose, ...props }: Props) {
   return (
@@ -35,13 +38,13 @@ export function LeadDetails({ id, onClose, ...props }: Props) {
   );
 }
 
-function Content({ id, owners, isAdmin, onClose }: Props & { id: string }) {
+function Content({ id, owners, isAdmin, userName, onClose }: Props & { id: string }) {
   const router = useRouter();
   const { send, sending } = useSend();
   const [lead, setLead] = useState<Details | null>(null);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
-  const [dialog, setDialog] = useState<"edit" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "delete" | "email" | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -63,11 +66,13 @@ function Content({ id, owners, isAdmin, onClose }: Props & { id: string }) {
     return () => controller.abort();
   }, [load]);
 
-  async function save(changes: { ownerId?: string | null; followUpOn?: string | null }, message: string) {
+  async function save(changes: { ownerId?: string | null; followUpOn?: string | null; value?: number | null; tags?: string[]; lostReason?: LostReason | null }, message: string) {
     const answer = await send<Details>("PATCH", `/api/leads/${id}`, changes);
-    if (!answer.ok) return toast.error(`This was not saved. ${answer.error}`);
-    setLead(answer.data);
-    toast.success(message);
+    if (answer.ok) {
+      setLead(answer.data);
+      toast.success(message);
+    } else toast.error(`This was not saved. ${answer.error}`);
+    return answer.ok;
   }
 
   async function addNote(event: React.FormEvent) {
@@ -89,7 +94,7 @@ function Content({ id, owners, isAdmin, onClose }: Props & { id: string }) {
     <>
       <SheetHeader className="border-b p-6 pr-14">
         <SheetTitle className="text-xl font-semibold tracking-tight break-words">{lead?.name ?? "Lead details"}</SheetTitle>
-        <SheetDescription>{lead ? (lead.source === "MANUAL" ? "Added by the team" : "Signed up on the website") : problem ? "Not available" : "Loading"}</SheetDescription>
+        <SheetDescription>{lead ? (lead.source === "WEBSITE" ? "Signed up on the website" : SOURCE_LABELS[lead.source]) : problem ? "Not available" : "Loading"}</SheetDescription>
       </SheetHeader>
       {problem ? (
         <div role="alert" className="grid justify-items-start gap-4 p-6">
@@ -104,6 +109,22 @@ function Content({ id, owners, isAdmin, onClose }: Props & { id: string }) {
             <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-y-3.5 [&_dd]:break-words [&_dt]:text-muted-foreground">
               <dt>Status</dt>
               <dd><StatusSelect lead={lead} onSaved={() => load()} /></dd>
+              {lead.status === "LOST" && (
+                <>
+                  <dt>Reason</dt>
+                  <dd>
+                    <Select value={lead.lostReason ?? "none"} disabled={sending} onValueChange={(value) => save({ lostReason: value === "none" ? null : (value as LostReason) }, "The reason is saved.")}>
+                      <SelectTrigger aria-label="Reason" className="w-full max-w-56"><SelectValue /></SelectTrigger>
+                      <SelectContent position="popper" align="start">
+                        <SelectItem value="none">No reason given</SelectItem>
+                        {Object.entries(LOST_LABELS).map(([key, text]) => <SelectItem key={key} value={key}>{text}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </dd>
+                </>
+              )}
+              <dt><label htmlFor="lead-value">Value</label></dt>
+              <dd><ValueInput key={lead.value} value={lead.value} disabled={sending} save={(value) => save({ value }, value === null ? "The value is removed." : "The value is saved.")} /></dd>
               <dt>Owner</dt>
               <dd>
                 <Select value={lead.owner?.id ?? "none"} disabled={sending} onValueChange={(value) => save({ ownerId: value === "none" ? null : value }, "The owner is saved.")}>
@@ -118,16 +139,26 @@ function Content({ id, owners, isAdmin, onClose }: Props & { id: string }) {
               <dd className="flex gap-2">
                 <FollowUpInput key={lead.followUpOn} value={lead.followUpOn} disabled={sending} save={(followUpOn) => save({ followUpOn }, followUpOn ? "The follow-up is planned." : "The follow-up date is removed.")} />
               </dd>
+              <dt className="self-start pt-2">Tags</dt>
+              <dd><TagEditor saved={lead.tags} disabled={sending} save={(tags) => save({ tags }, "The tags are saved.")} /></dd>
               <dt>Email</dt>
               <dd><a href={`mailto:${lead.email}`} className="font-medium text-primary hover:underline">{lead.email}</a></dd>
               <dt>Phone</dt>
               <dd><a href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`} className="font-medium text-primary hover:underline">{lead.phone}</a></dd>
-              <dt>Signed up</dt>
+              {(lead.utmSource || lead.utmCampaign) && (
+                <>
+                  <dt>Came from</dt>
+                  <dd>{[lead.utmSource, lead.utmCampaign].filter(Boolean).join(", ")}</dd>
+                </>
+              )}
+              <dt>{lead.source === "WEBSITE" ? "Signed up" : "Added"}</dt>
               <dd><LocalTime value={lead.createdAt} /></dd>
               <dt>Last updated</dt>
               <dd><LocalTime value={lead.updatedAt} /></dd>
             </dl>
-            <div className="flex gap-2">
+            {lead.unsubscribedAt && <p className="rounded-lg bg-amber-100 px-3 py-2 text-amber-950">Unsubscribed on <LocalTime value={lead.unsubscribedAt} format="day" />. This person gets no more emails.</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={Boolean(lead.unsubscribedAt)} onClick={() => setDialog("email")}><Mail aria-hidden="true" /> Write email</Button>
               <Button variant="outline" size="sm" onClick={() => setDialog("edit")}><Pencil aria-hidden="true" /> Edit details</Button>
               {isAdmin && <Button variant="ghost" size="sm" className="text-red-700 hover:bg-red-50 hover:text-red-800" onClick={() => setDialog("delete")}><Trash2 aria-hidden="true" /> Delete lead</Button>}
             </div>
@@ -160,15 +191,17 @@ function Content({ id, owners, isAdmin, onClose }: Props & { id: string }) {
                     <p className="text-muted-foreground">
                       {email.sentAt ? <>Sent <LocalTime value={email.sentAt} /></> : <>Scheduled for <LocalTime value={email.scheduledAt} /></>}
                     </p>
+                    {email.subject && <details><summary className="cursor-pointer">{email.subject}</summary><p className="mt-2 rounded-lg bg-muted px-3 py-2 break-words whitespace-pre-wrap">{email.body}</p></details>}
                     {email.errorMessage && <p>{email.errorMessage}</p>}
                     {email.emailType === "REMINDER" && email.deliveryStatus === "PENDING" && lead.status !== "NEW" && <p>This will be skipped, because the lead is no longer New.</p>}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-muted-foreground">No automatic emails for this lead.</p>
+              <p className="text-muted-foreground">No emails for this lead.</p>
             )}
           </section>
+          <EmailDialog<Details> open={dialog === "email"} lead={lead} userName={userName} onClose={() => setDialog(null)} onSent={setLead} />
           <LeadForm open={dialog === "edit"} lead={lead} onClose={() => setDialog(null)} onSaved={() => load()} />
           <Confirm open={dialog === "delete"} title={`Delete ${lead.name}?`} description="The lead, its notes and its email records are removed for good." action="Delete lead" busy={sending} onConfirm={remove} onClose={() => setDialog(null)} />
         </div>

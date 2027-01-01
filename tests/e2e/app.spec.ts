@@ -234,7 +234,7 @@ test("a lead from start to end: add, note, owner, follow-up, edit, export, delet
 
   await page.getByRole("button", { name: "View details of Walter Inn" }).click();
   const panel = page.getByRole("dialog", { name: "Walter Inn" });
-  await expect(panel.getByText("No automatic emails for this lead.")).toBeVisible();
+  await expect(panel.getByText("No emails for this lead.")).toBeVisible();
   await panel.getByLabel("New note").fill("Came by the shop.");
   await panel.getByRole("button", { name: "Add note" }).click();
   await expect(panel.getByLabel("History").getByText("Came by the shop.")).toBeVisible();
@@ -321,6 +321,91 @@ test("team: an admin adds a member, who has fewer rights and can change the pass
   await context.close();
 });
 
+test("sales: campaign link, value, tag, templated email, and unsubscribing from it", async ({ page }) => {
+  await page.goto("/?utm_source=google&utm_campaign=spring");
+  await page.getByLabel("Full Name").fill("Gina Link");
+  await page.getByLabel("Email Address").fill("gina@example.test");
+  await page.getByLabel("Phone Number").fill("(555) 555-0166");
+  await page.getByRole("button", { name: "Get Early Access" }).click();
+  await expect(page.getByText("You are on the list, Gina")).toBeVisible();
+
+  await logIn(page);
+  await page.goto("/dashboard/leads?q=gina");
+  await page.getByRole("button", { name: "View details of Gina Link" }).first().click();
+  const panel = page.getByRole("dialog", { name: "Gina Link" });
+  await expect(panel.getByText("google, spring")).toBeVisible();
+  await panel.getByLabel("Value").fill("2500");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel.getByText("Set the value to $2,500")).toBeVisible();
+  await panel.getByLabel("New tag").fill("VIP");
+  await panel.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Remove the tag vip" })).toBeVisible();
+
+  await panel.getByRole("button", { name: "Write email" }).click();
+  const mail = page.getByRole("dialog", { name: "Email to Gina Link" });
+  await mail.getByLabel("Template").click();
+  await page.getByRole("option", { name: "After a call" }).click();
+  await expect(mail.getByLabel("Subject")).toHaveValue("Good to talk to you, Gina");
+  await mail.getByRole("button", { name: "Send email" }).click();
+  await expect(panel.getByText('Wrote the email "Good to talk to you, Gina"')).toBeVisible();
+  await expect.poll(() => subjects("gina@example.test")).toContain("Good to talk to you, Gina");
+
+  // The link as it arrived in the inbox.
+  const found = await (await fetch(`${INBOX}/search?query=${encodeURIComponent('to:"gina@example.test"')}`)).json();
+  const { Text } = await (await fetch(`${INBOX}/message/${found.messages[0].ID}`)).json();
+  await page.goto(/Unsubscribe: (\S+)/.exec(Text)![1]);
+  await page.getByRole("button", { name: "Unsubscribe" }).click();
+  await expect(page.getByText("You are unsubscribed.")).toBeVisible();
+  await page.goto("/dashboard/leads?q=gina");
+  await page.getByRole("button", { name: "View details of Gina Link" }).first().click();
+  await expect(panel.getByRole("button", { name: "Write email" })).toBeDisabled();
+});
+
+test("sales: import a file, change many leads, filter by tag and read the report", async ({ page }) => {
+  await logIn(page);
+  await page.goto("/dashboard/leads");
+  await page.getByRole("button", { name: "Import" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import leads" });
+  const csv = "Name,Email,Phone,Value,Tags\nIda Import,ida@example.test,555 555 0161,700,old list\nIvo Import,ivo@example.test,555 555 0162,300,old list\nNo Mail,wrong,555 555 0163,,\n";
+  await dialog.getByLabel("CSV file").setInputFiles({ name: "leads.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await dialog.getByRole("button", { name: "Import 3 leads" }).click();
+  await expect(dialog.getByText("2 leads added.")).toBeVisible();
+  await expect(dialog.getByText("No Mail:")).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+
+  await page.getByLabel("Filter by tag").click();
+  await page.getByRole("option", { name: "old list" }).click();
+  await expect(page.getByText("1 to 2 of 2 leads")).toBeVisible();
+  await page.getByLabel("Select all leads on this page").check();
+  await page.getByRole("group", { name: "Selected leads" }).getByLabel("Change status").click();
+  await page.getByRole("option", { name: "Purchased" }).click();
+  await expect(page.getByText("2 leads changed.")).toBeVisible();
+  await expect(page.getByRole("table").getByLabel("Status of Ida Import")).toHaveText("Purchased");
+
+  await page.getByRole("link", { name: "Reports" }).click();
+  await expect(page.getByRole("row", { name: /^Imported 2 2 \$1,000/ })).toBeVisible();
+});
+
+test("templates: add, edit and delete", async ({ page }) => {
+  await logIn(page);
+  await page.getByRole("link", { name: "Templates" }).click();
+  await page.getByRole("button", { name: "New template" }).click();
+  const form = page.getByRole("form", { name: "New template" });
+  await form.getByRole("button", { name: "Save template" }).click();
+  await expect(form.getByText("Give the template a name.")).toBeVisible();
+  await form.getByLabel("Template name").fill("Thank you");
+  await form.getByLabel("Subject").fill("Thank you, {{first_name}}");
+  await form.getByLabel("Message").fill("See you soon.");
+  await form.getByRole("button", { name: "Save template" }).click();
+  await page.getByRole("button", { name: "Edit Thank you" }).click();
+  await page.getByLabel("Message").fill("See you next week.");
+  await page.getByRole("button", { name: "Save template" }).click();
+  await expect(page.getByText("See you next week.")).toBeVisible();
+  await page.getByRole("button", { name: "Delete Thank you" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete template" }).click();
+  await expect(page.getByText("See you next week.")).toBeHidden();
+});
+
 for (const [name, width] of [["phone", 375], ["tablet", 820], ["desktop", 1440]] as const) {
   test(`layout on a ${name}: nothing is wider than the screen`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
@@ -332,8 +417,9 @@ for (const [name, width] of [["phone", 375], ["tablet", 820], ["desktop", 1440]]
     await check("/");
     await check("/login");
     await check("/no-such-page");
+    await check("/unsubscribe/wrong");
     await logIn(page);
-    for (const path of ["/dashboard", "/dashboard/pipeline", "/dashboard/leads", "/dashboard/emails", "/dashboard/team", "/dashboard/account"]) await check(path);
+    for (const path of ["/dashboard", "/dashboard/pipeline", "/dashboard/leads", "/dashboard/reports", "/dashboard/emails", "/dashboard/templates", "/dashboard/team", "/dashboard/account"]) await check(path);
   });
 }
 

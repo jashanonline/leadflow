@@ -14,7 +14,10 @@ import { cn } from "@/lib/utils";
 
 type Props = { emails: EmailRow[]; total: number; page: number; pages: number; pageSize: number; query: EmailQuery; late: number };
 
-const info = (email: EmailRow) => (email.errorMessage ? `${email.errorMessage}${email.deliveryStatus === "PENDING" ? ` Try ${email.attemptCount} failed, another follows.` : ""}` : "");
+const info = (email: EmailRow) => {
+  if (!email.errorMessage) return email.subject ?? "";
+  return email.deliveryStatus === "PENDING" ? `${email.errorMessage} Try ${email.attemptCount} failed, another follows.` : email.errorMessage;
+};
 
 export function EmailsView({ emails, query, late, ...rest }: Props) {
   const { change, pending } = useQuery();

@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleUser, Columns3, LayoutDashboard, LoaderCircle, LogOut, Mail, ShieldCheck, Users } from "lucide-react";
+import { ChartColumn, CircleUser, Columns3, FileText, LayoutDashboard, LoaderCircle, LogOut, Mail, ShieldCheck, Users } from "lucide-react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -13,7 +13,9 @@ const links = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/dashboard/pipeline", label: "Pipeline", icon: Columns3 },
   { href: "/dashboard/leads", label: "All Leads", icon: Users },
+  { href: "/dashboard/reports", label: "Reports", icon: ChartColumn },
   { href: "/dashboard/emails", label: "Email Activity", icon: Mail },
+  { href: "/dashboard/templates", label: "Templates", icon: FileText },
   { href: "/dashboard/team", label: "Team", icon: ShieldCheck, admin: true },
   { href: "/dashboard/account", label: "My Account", icon: CircleUser },
 ];

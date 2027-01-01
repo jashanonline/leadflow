@@ -8,6 +8,12 @@ import { fieldErrors, leadSchema, type FieldErrors } from "@/lib/validation";
 
 const NETWORK_ERROR = "We could not reach the server. Check your connection and try again.";
 
+/** An ad or a newsletter can link to this page with ?utm_source=google&utm_campaign=spring. */
+function campaign() {
+  const params = new URLSearchParams(window.location.search);
+  return { utmSource: params.get("utm_source") ?? undefined, utmCampaign: params.get("utm_campaign") ?? undefined };
+}
+
 export function SignupForm() {
   const form = useRef<HTMLFormElement>(null);
   const done = useRef<HTMLHeadingElement>(null);
@@ -38,7 +44,7 @@ export function SignupForm() {
       const response = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed.data),
+        body: JSON.stringify({ ...parsed.data, ...campaign() }),
       });
       if (response.ok) return setName(parsed.data.name.split(/\s+/)[0]);
       const body = await response.json().catch(() => null);

@@ -11,5 +11,5 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const user = await requireUser();
   const query = leadQuerySchema.parse(await searchParams);
   const [board, owners] = await Promise.all([getBoard(query, user.id), listOwners()]);
-  return <BoardView board={board} owners={owners} isAdmin={user.role === "ADMIN"} query={query} />;
+  return <BoardView board={board} owners={owners} userName={user.name} isAdmin={user.role === "ADMIN"} query={query} />;
 }

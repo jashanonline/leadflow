@@ -1,4 +1,4 @@
-import { BellRing, CalendarClock, Check, Columns3, GripVertical, ListChecks, Mail, MessageSquareText, UserPlus } from "lucide-react";
+import { BellRing, CalendarClock, ChartColumn, Check, Columns3, FileSpreadsheet, GripVertical, ListChecks, Mail, MessageSquareText, PenLine, UserPlus } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { LEAD_STATUSES } from "@/lib/constants";
 
@@ -85,6 +85,39 @@ const features = [
       <Visual>
         <Row>Hannah Pierce <span className="ml-auto font-medium text-amber-800">Today</span></Row>
         <Row>Omar Haddad <span className="ml-auto font-medium text-red-700">Overdue</span></Row>
+      </Visual>
+    ),
+  },
+  {
+    icon: PenLine,
+    title: "Write emails from the lead",
+    text: "Pick a saved template and the name fills itself in. Every email stays in the history of the lead.",
+    visual: (
+      <Visual>
+        <Row><Mail className="size-4 text-primary" /> After a call</Row>
+        <Row><Mail className="size-4 text-primary" /> Price list</Row>
+      </Visual>
+    ),
+  },
+  {
+    icon: ChartColumn,
+    title: "See what brings in sales",
+    text: "Give each lead a value. The reports show your sales by source, campaign and owner, and why leads were lost.",
+    visual: (
+      <Visual>
+        <Row>google <span className="ml-auto font-semibold">$8,400</span></Row>
+        <Row>newsletter <span className="ml-auto font-semibold">$3,100</span></Row>
+      </Visual>
+    ),
+  },
+  {
+    icon: FileSpreadsheet,
+    title: "Bring your old list",
+    text: "Import a CSV file from Excel or Google Sheets. Wrong lines are listed, and nobody is added twice.",
+    visual: (
+      <Visual>
+        <Row><Check className="size-4 text-success" /> 48 leads added</Row>
+        <Row>2 skipped <span className="ml-auto text-muted-foreground">Already there</span></Row>
       </Visual>
     ),
   },

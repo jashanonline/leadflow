@@ -6,19 +6,20 @@ import { FollowUpDay } from "@/components/dashboard/follow-up";
 import { LeadDetails } from "@/components/dashboard/lead-details";
 import { Filter, SearchBox } from "@/components/dashboard/list-controls";
 import { StatusSelect } from "@/components/dashboard/status-select";
+import { Tags } from "@/components/dashboard/value-and-tags";
 import { useQuery } from "@/components/dashboard/use-query";
 import { useSend } from "@/components/dashboard/use-send";
 import { StatusBadge } from "@/components/status-badge";
-import { STATUS_LABELS, type LeadStatus } from "@/lib/constants";
+import { money, STATUS_LABELS, type LeadStatus } from "@/lib/constants";
 import type { Board, LeadRow } from "@/lib/leads";
 import type { Owner } from "@/lib/team";
 import type { LeadQuery } from "@/lib/validation";
 import { cn } from "@/lib/utils";
 
-type Props = { board: Board; owners: Owner[]; isAdmin: boolean; query: LeadQuery };
+type Props = { board: Board; owners: Owner[]; isAdmin: boolean; userName: string; query: LeadQuery };
 type Move = { lead: LeadRow; to: LeadStatus };
 
-export function BoardView({ board, owners, isAdmin, query }: Props) {
+export function BoardView({ board, owners, isAdmin, userName, query }: Props) {
   const { change, pending } = useQuery();
   const { send } = useSend();
   const [open, setOpen] = useState<string | null>(null);
@@ -30,8 +31,8 @@ export function BoardView({ board, owners, isAdmin, query }: Props) {
   const moving = move && board.some((c) => c.status === move.lead.status && c.leads.some((l) => l.id === move.lead.id)) ? move : null;
   const columns = board.map((column) => {
     if (!moving) return column;
-    if (column.status === moving.lead.status) return { ...column, total: column.total - 1, leads: column.leads.filter((l) => l.id !== moving.lead.id) };
-    if (column.status === moving.to) return { ...column, total: column.total + 1, leads: [{ ...moving.lead, status: moving.to }, ...column.leads] };
+    if (column.status === moving.lead.status) return { ...column, total: column.total - 1, value: column.value - (moving.lead.value ?? 0), leads: column.leads.filter((l) => l.id !== moving.lead.id) };
+    if (column.status === moving.to) return { ...column, total: column.total + 1, value: column.value + (moving.lead.value ?? 0), leads: [{ ...moving.lead, status: moving.to }, ...column.leads] };
     return column;
   });
 
@@ -55,7 +56,7 @@ export function BoardView({ board, owners, isAdmin, query }: Props) {
         <p className="text-sm text-muted-foreground max-lg:hidden">Drag a card to another column to change its status.</p>
       </div>
       <div aria-busy={pending} className={cn("grid items-start gap-4 transition-opacity md:grid-cols-2 xl:grid-cols-4", pending && "opacity-60")}>
-        {columns.map(({ status, total, leads }) => (
+        {columns.map(({ status, total, value, leads }) => (
           <section
             key={status}
             aria-label={STATUS_LABELS[status]}
@@ -71,7 +72,7 @@ export function BoardView({ board, owners, isAdmin, query }: Props) {
             }}
             className={cn("min-w-0 rounded-xl border bg-muted/70 transition-colors", over === status && dragged?.status !== status && "border-primary bg-accent")}
           >
-            <h2 className="flex items-center justify-between px-4 py-3"><StatusBadge status={status} /> <span className="text-sm font-medium text-muted-foreground">{total}</span></h2>
+            <h2 className="flex items-center justify-between px-4 py-3"><StatusBadge status={status} /> <span className="text-sm font-medium text-muted-foreground">{value > 0 && <span className="mr-2 text-foreground">{money(value)}</span>}{total}</span></h2>
             <ul className="grid max-h-[65vh] min-h-24 content-start gap-3 overflow-y-auto px-3 pb-3">
               {leads.map((lead) => (
                 <li
@@ -90,8 +91,9 @@ export function BoardView({ board, owners, isAdmin, query }: Props) {
                 >
                   <div className="min-w-0">
                     <button type="button" onClick={() => setOpen(lead.id)} className="block max-w-full cursor-pointer truncate rounded text-left text-base font-medium outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50">{lead.name}</button>
-                    <p className="truncate text-muted-foreground">{lead.phone}</p>
+                    <p className="flex justify-between gap-2 text-muted-foreground"><span className="truncate">{lead.phone}</span>{lead.value !== null && <span className="font-medium text-foreground">{money(lead.value)}</span>}</p>
                   </div>
+                  <Tags saved={lead.tags} />
                   <FollowUpDay lead={lead} />
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <StatusSelect lead={lead} />
@@ -105,7 +107,7 @@ export function BoardView({ board, owners, isAdmin, query }: Props) {
           </section>
         ))}
       </div>
-      <LeadDetails id={open} owners={owners} isAdmin={isAdmin} onClose={() => setOpen(null)} />
+      <LeadDetails id={open} owners={owners} isAdmin={isAdmin} userName={userName} onClose={() => setOpen(null)} />
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
-const TITLES: Record<string, string> = { "/dashboard": "Overview", "/dashboard/pipeline": "Pipeline", "/dashboard/leads": "All Leads", "/dashboard/team": "Team", "/dashboard/account": "My Account", "/dashboard/emails": "Email Activity" };
+const TITLES: Record<string, string> = { "/dashboard": "Overview", "/dashboard/pipeline": "Pipeline", "/dashboard/leads": "All Leads", "/dashboard/reports": "Reports", "/dashboard/templates": "Templates", "/dashboard/team": "Team", "/dashboard/account": "My Account", "/dashboard/emails": "Email Activity" };
 
 export function Topbar({ name, isAdmin }: { name: string; isAdmin: boolean }) {
   const path = usePathname();

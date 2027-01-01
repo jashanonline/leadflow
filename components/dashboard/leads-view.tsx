@@ -1,29 +1,36 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Download, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Plus, Upload } from "lucide-react";
 import { useCallback, useState } from "react";
 import { OwnerFilter } from "@/components/dashboard/board-view";
+import { BulkBar } from "@/components/dashboard/bulk-bar";
 import { FollowUpDay } from "@/components/dashboard/follow-up";
+import { ImportDialog } from "@/components/dashboard/import-dialog";
 import { LeadDetails } from "@/components/dashboard/lead-details";
 import { LeadForm } from "@/components/dashboard/lead-form";
 import { Filter, Pages, SearchBox } from "@/components/dashboard/list-controls";
 import { LocalTime } from "@/components/dashboard/local-time";
 import { StatusSelect } from "@/components/dashboard/status-select";
 import { useQuery } from "@/components/dashboard/use-query";
+import { Tags } from "@/components/dashboard/value-and-tags";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { STATUS_LABELS } from "@/lib/constants";
+import { money, STATUS_LABELS } from "@/lib/constants";
 import type { LeadRow } from "@/lib/leads";
 import type { Owner } from "@/lib/team";
 import type { LeadQuery } from "@/lib/validation";
 import { cn } from "@/lib/utils";
 
-type Props = { leads: LeadRow[]; total: number; page: number; pages: number; pageSize: number; query: LeadQuery; owners: Owner[]; isAdmin: boolean; openId: string | null };
+type Props = { leads: LeadRow[]; total: number; page: number; pages: number; pageSize: number; query: LeadQuery; owners: Owner[]; isAdmin: boolean; userName: string; tags: string[]; openId: string | null };
 
-export function LeadsView({ leads, query, owners, isAdmin, openId, ...info }: Props) {
+export function LeadsView({ leads, query, owners, isAdmin, userName, tags, openId, ...info }: Props) {
   const { change, pending } = useQuery();
   const [open, setOpen] = useState(openId);
-  const [adding, setAdding] = useState(false);
+  const [dialog, setDialog] = useState<"add" | "import" | null>(null);
+  const [marked, setMarked] = useState<string[]>([]);
+  // Only what is on the page counts, so nobody changes a lead they can not see.
+  const selected = leads.filter((lead) => marked.includes(lead.id)).map((lead) => lead.id);
+  const toggle = (id: string) => setMarked(selected.includes(id) ? selected.filter((other) => other !== id) : [...selected, id]);
   const close = useCallback(() => {
     setOpen(null);
     if (openId) change({ lead: undefined });
@@ -31,8 +38,8 @@ export function LeadsView({ leads, query, owners, isAdmin, openId, ...info }: Pr
   const oldest = query.sort === "oldest";
   const sort = () => change({ sort: oldest ? undefined : "oldest" });
   const SortIcon = oldest ? ArrowUp : ArrowDown;
-  const filtered = Boolean(query.q || query.status || query.owner);
-  const filters = new URLSearchParams(Object.entries({ q: query.q, status: query.status, owner: query.owner }).filter((entry): entry is [string, string] => Boolean(entry[1])));
+  const filtered = Boolean(query.q || query.status || query.owner || query.tag);
+  const filters = new URLSearchParams(Object.entries({ q: query.q, status: query.status, owner: query.owner, tag: query.tag }).filter((entry): entry is [string, string] => Boolean(entry[1])));
 
   return (
     <div className="grid gap-4">
@@ -40,30 +47,34 @@ export function LeadsView({ leads, query, owners, isAdmin, openId, ...info }: Pr
         <SearchBox value={query.q} label="Search leads" placeholder="Name, email or phone" change={change} />
         <Filter name="status" label="Filter by status" all="All statuses" options={STATUS_LABELS} value={query.status} change={change} />
         <OwnerFilter owners={owners} value={query.owner} change={change} />
+        {(tags.length > 0 || query.tag) && <Filter name="tag" label="Filter by tag" all="All tags" options={Object.fromEntries([...new Set([...tags, ...(query.tag ? [query.tag] : [])])].map((tag) => [tag, tag]))} value={query.tag} change={change} />}
         <Button variant="outline" onClick={sort} className="md:hidden">{oldest ? "Oldest first" : "Newest first"} <SortIcon aria-hidden="true" /></Button>
-        <div className="flex gap-3 xl:ml-auto">
+        <div className="flex flex-wrap gap-3 xl:ml-auto">
+          <Button variant="outline" onClick={() => setDialog("import")}><Upload aria-hidden="true" /> Import</Button>
           <Button variant="outline" asChild title="Download the leads that match the filters">
             <a href={`/api/leads/export?${filters}`} download><Download aria-hidden="true" /> Export CSV</a>
           </Button>
-          <Button onClick={() => setAdding(true)}><Plus aria-hidden="true" /> Add lead</Button>
+          <Button onClick={() => setDialog("add")}><Plus aria-hidden="true" /> Add lead</Button>
         </div>
       </div>
+      {selected.length > 0 && <BulkBar ids={selected} owners={owners} isAdmin={isAdmin} onDone={() => setMarked([])} />}
       <section aria-label="Leads" aria-busy={pending} className={cn("overflow-hidden rounded-xl border bg-card shadow-sm transition-opacity", pending && "opacity-60")}>
         {leads.length === 0 ? (
           <div className="grid justify-items-center gap-4 px-6 py-16 text-center">
             <p className="text-lg font-medium">{filtered ? "No leads match" : "No leads yet"}</p>
-            <p className="text-muted-foreground">{filtered ? "Try another word, status or owner." : "Add a lead, or sign up on the homepage to see the first one here."}</p>
-            {filtered && <Button variant="outline" onClick={() => change({ q: undefined, status: undefined, owner: undefined })}>Show all leads</Button>}
+            <p className="text-muted-foreground">{filtered ? "Try another word or filter." : "Add a lead, or sign up on the homepage to see the first one here."}</p>
+            {filtered && <Button variant="outline" onClick={() => change({ q: undefined, status: undefined, owner: undefined, tag: undefined })}>Show all leads</Button>}
           </div>
         ) : (
           <>
             <Table className="hidden md:table">
               <TableHeader>
                 <TableRow className="bg-muted/60 hover:bg-muted/60 [&_th]:text-muted-foreground">
-                  <TableHead className="pl-5">Lead Name</TableHead>
-                  <TableHead className="hidden lg:table-cell">Email</TableHead>
+                  <TableHead className="w-10 pl-5"><input type="checkbox" aria-label="Select all leads on this page" checked={selected.length === leads.length} ref={(box) => { if (box) box.indeterminate = selected.length > 0 && selected.length < leads.length; }} onChange={() => setMarked(selected.length === leads.length ? [] : leads.map((lead) => lead.id))} className="block size-4 accent-primary" /></TableHead>
+                  <TableHead>Lead Name</TableHead>
                   <TableHead>Phone</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead className="hidden text-right lg:table-cell">Value</TableHead>
                   <TableHead className="hidden xl:table-cell">Owner</TableHead>
                   <TableHead aria-sort={oldest ? "ascending" : "descending"}>
                     <Button variant="ghost" size="sm" onClick={sort} className="-ml-2.5 text-sm">Signup Date <SortIcon aria-hidden="true" /></Button>
@@ -74,17 +85,19 @@ export function LeadsView({ leads, query, owners, isAdmin, openId, ...info }: Pr
               </TableHeader>
               <TableBody>
                 {leads.map((lead) => (
-                  <TableRow key={lead.id}>
-                    <TableCell className="max-w-56 py-3 pl-5">
+                  <TableRow key={lead.id} data-state={selected.includes(lead.id) ? "selected" : undefined}>
+                    <TableCell className="pl-5"><input type="checkbox" aria-label={`Select ${lead.name}`} checked={selected.includes(lead.id)} onChange={() => toggle(lead.id)} className="block size-4 accent-primary" /></TableCell>
+                    <TableCell className="max-w-64 py-3">
                       <span className="block truncate font-medium">{lead.name}</span>
-                      <span className="block truncate text-muted-foreground lg:hidden">{lead.email}</span>
+                      <span className="block truncate text-muted-foreground">{lead.email}</span>
+                      <Tags saved={lead.tags} className="mt-1.5" />
                     </TableCell>
-                    <TableCell className="hidden max-w-64 truncate lg:table-cell">{lead.email}</TableCell>
                     <TableCell>
                       {lead.phone}
                       <FollowUpDay lead={lead} className="flex" />
                     </TableCell>
                     <TableCell><StatusSelect lead={lead} /></TableCell>
+                    <TableCell className="hidden text-right tabular-nums lg:table-cell">{lead.value === null ? <span className="text-muted-foreground">Not set</span> : money(lead.value)}</TableCell>
                     <TableCell className="hidden max-w-36 truncate xl:table-cell">{lead.owner?.name ?? <span className="text-muted-foreground">No owner</span>}</TableCell>
                     <TableCell><LocalTime value={lead.createdAt} format="day" /></TableCell>
                     <TableCell className="hidden 2xl:table-cell"><LocalTime value={lead.updatedAt} /></TableCell>
@@ -107,7 +120,9 @@ export function LeadsView({ leads, query, owners, isAdmin, openId, ...info }: Pr
                     <StatusSelect lead={lead} />
                     <span className="text-muted-foreground">Signed up <LocalTime value={lead.createdAt} format="day" /></span>
                   </div>
+                  {lead.value !== null && <p className="text-sm font-medium">{money(lead.value)}</p>}
                   <FollowUpDay lead={lead} />
+                  <Tags saved={lead.tags} />
                 </li>
               ))}
             </ul>
@@ -115,8 +130,9 @@ export function LeadsView({ leads, query, owners, isAdmin, openId, ...info }: Pr
           </>
         )}
       </section>
-      <LeadDetails id={open} owners={owners} isAdmin={isAdmin} onClose={close} />
-      <LeadForm open={adding} onClose={() => setAdding(false)} />
+      <LeadDetails id={open} owners={owners} isAdmin={isAdmin} userName={userName} onClose={close} />
+      <LeadForm open={dialog === "add"} onClose={() => setDialog(null)} />
+      <ImportDialog open={dialog === "import"} onClose={() => setDialog(null)} />
     </div>
   );
 }
