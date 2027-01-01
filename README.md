@@ -43,6 +43,11 @@ Stop everything with Ctrl+C.
 2. **Leads in a database.** Each lead is saved once. A second signup with the same email address is refused.
 3. **Team login.** Only team members with an account can open the dashboard or read leads.
 4. **Dashboard** with live figures, two charts, and a lead list with search, filter, sorting and pages. The status of a lead is New, Contacted, Purchased or Lost.
+   - **Pipeline:** the same leads as a board. Drag a card to another column to change its status.
+   - **Lead details:** owner, follow-up date, notes, and a history of who changed what and when.
+   - **Follow up today:** the overview lists everyone the team should contact today, and the overdue ones.
+   - **Add, edit, export, delete:** add a lead by hand, correct the contact details, download the filtered list as CSV for Excel or Google Sheets, or delete a lead (admins only).
+   - **Team and My Account:** admins add and remove team members and set their role. Everyone can change their own password.
 5. **Automatic emails.** The welcome email goes out right after signup. A reminder follows 24 hours later, but only if the lead is still New.
 
 ### Technology
@@ -84,7 +89,7 @@ Stop everything with Ctrl+C.
 | Command | What it does |
 | --- | --- |
 | `npm run setup` | Settings, database and made-up leads |
-| `npm run create-admin` | Creates a team login, or changes its password |
+| `npm run create-admin` | Creates an admin login, or changes its password |
 | `npm run dev:all` | Website, email worker and test inbox together |
 | `npm run dev:fast` | The same, with the reminder after 1 minute |
 | `npm run dev` | Website only |
@@ -101,7 +106,7 @@ Stop everything with Ctrl+C.
 
 ### Team accounts
 
-There is no public registration. Run `npm run create-admin` for each team member. Running it again for the same email address changes the password and ends that person's older sessions.
+There is no public registration. Run `npm run create-admin` once for the first admin. Admins add everyone else on the Team page, and can set a new password there. Running the command again for the same email address changes the password and ends that person's older sessions.
 
 To create an account without questions, put `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`, run the command, and then remove the password from the file.
 
@@ -154,6 +159,8 @@ flowchart TD
 
 ```mermaid
 erDiagram
+    User |o--o{ Lead : "owns"
+    Lead ||--o{ Activity : "has"
     Lead ||--o{ EmailLog : "has"
     Lead {
         string id PK
@@ -162,6 +169,9 @@ erDiagram
         string phone
         string phoneDigits "for searching"
         enum status "NEW, CONTACTED, PURCHASED, LOST"
+        enum source "WEBSITE, MANUAL"
+        string ownerId FK "optional"
+        string followUpOn "a day, optional"
         datetime createdAt
         datetime updatedAt
     }
@@ -176,6 +186,14 @@ erDiagram
         datetime sentAt
         int attemptCount
         string errorMessage
+        datetime createdAt
+    }
+    Activity {
+        string id PK
+        string leadId FK
+        enum type "CREATED, NOTE, STATUS, OWNER, FOLLOW_UP, EDITED"
+        string text
+        string author
         datetime createdAt
     }
     User {
@@ -196,8 +214,11 @@ erDiagram
 ```
 
 - One lead has at most one email of each type. The database enforces this with a unique rule on `leadId` and `emailType`.
-- Deleting a lead deletes its email records.
-- `User` holds team accounts, and `RateLimit` counts recent signups and login attempts. Neither is linked to leads.
+- Deleting a lead deletes its email records and its history.
+- `Activity` is the history. It keeps the author's name as text, so it stays complete when an account is removed.
+- Removing a team member keeps their leads, without an owner.
+- `followUpOn` is a calendar day without a time zone, so "today" is the reader's own day.
+- `RateLimit` counts recent signups, login attempts and password changes.
 
 After changing `prisma/schema.prisma`, create a migration with `npm run db:migrate:dev -- --name what_changed`.
 
@@ -208,9 +229,16 @@ Answers are JSON. Private addresses need the login cookie and answer `401` witho
 | Method and address | Access | Purpose |
 | --- | --- | --- |
 | `POST /api/leads` | public | Sign up: `{ "name", "email", "phone" }` |
-| `GET /api/leads` | team | List. Options: `q`, `status`, `sort` (`newest`, `oldest`), `page`, `pageSize` |
-| `GET /api/leads/:id` | team | One lead with its emails |
-| `PATCH /api/leads/:id` | team | Change the status: `{ "status": "CONTACTED" }` |
+| `GET /api/leads` | team | List. Options: `q`, `status`, `owner` (`me`, `none` or an ID), `sort` (`newest`, `oldest`), `page`, `pageSize` |
+| `POST /api/leads/manual` | team | Add a lead: the signup fields and `sendEmails` (`true` or `false`) |
+| `GET /api/leads/export` | team | CSV file. Options: `q`, `status`, `owner` |
+| `GET /api/leads/:id` | team | One lead with its emails and history |
+| `PATCH /api/leads/:id` | team | Change any of `status`, `ownerId`, `followUpOn`, `name`, `email`, `phone` |
+| `DELETE /api/leads/:id` | admin | Delete the lead |
+| `POST /api/leads/:id/notes` | team | Add a note: `{ "text" }` |
+| `GET /api/team`, `POST /api/team` | admin | List accounts, or add one: `name`, `email`, `role`, `password` |
+| `PATCH /api/team/:id`, `DELETE /api/team/:id` | admin | Change `role` or `password`, or remove the account |
+| `POST /api/account/password` | team | Change your own password: `current`, `password` |
 | `GET /api/stats` | team | Dashboard figures. Option: `days` (`7` or `30`) |
 | `GET /api/emails` | team | Email activity. Options: `q`, `type`, `status`, `page`, `pageSize` |
 | `/api/auth/*` | public | Login and logout, handled by Auth.js |
@@ -219,7 +247,7 @@ Answers are JSON. Private addresses need the login cookie and answer `401` witho
 | --- | --- |
 | `201` | Lead saved |
 | `401` | Not logged in |
-| `403` | The request came from another website |
+| `403` | The request came from another website, or only an admin may do this |
 | `404` | No such lead |
 | `409` | The email address is already signed up |
 | `415`, `422` | Not JSON, or a field is wrong. `fields` names the fields |
@@ -237,6 +265,8 @@ Also in place:
 
 - The same message for an unknown email and a wrong password.
 - At most 10 login tries for each email address and 50 for each network address in 15 minutes, and a limit on signups.
+- Only admins can delete leads and manage accounts. The server checks this, not only the page. Admins can not remove or demote themselves.
+- The CSV export marks text that a spreadsheet would run as a formula.
 - Requests that change data are accepted only from the app's own address.
 - All database access goes through Prisma, with values kept apart from the SQL.
 - Text from the form is escaped on pages and in emails.
@@ -280,6 +310,7 @@ npm run test:e2e
 | Vitest did not accept the type package that came with the project template. | Raise `@types/node` to version 24. |
 | On a tablet the three feature cards were too narrow, and on a phone the details panel covered only part of the screen. | Found in screenshots. The cards now stack below 1024 px, and the panel fills a phone screen. |
 | Letters disappeared from the search box when someone typed slowly. | The box no longer copies the older search from the address bar while someone is typing. A browser test covers it. |
+| A database migration stopped with an error on a computer where the app was still running. | The running app kept the SQLite file busy. Stop the app, then run `npm run db:migrate`. No data was lost. |
 | The browser tests refused to start because an older test server still used port 3100. | Stop the older server. The tests now always start their own. |
 
 ## Troubleshooting
@@ -291,6 +322,7 @@ npm run test:e2e
 | Login fails although the password is right | Open the app at exactly the address in `NEXTAUTH_URL`. After 10 wrong tries, wait 15 minutes. |
 | Emails stay on Pending | The worker or Mailpit is not running. Use `npm run dev:all`. |
 | Email Activity says emails are late | Start the worker with `npm run worker`. |
+| `no such column` after an update, or a migration fails | Stop the app, run `npm run db:migrate`, and start it again. Your leads stay. |
 | The Mailpit download is blocked | Install Mailpit yourself, or use `docker compose up -d`. |
 | You want to start again from zero | Stop the app, delete `prisma/dev.db` and the files whose names start with it, and run `npm run setup` and `npm run create-admin`. |
 
@@ -299,5 +331,8 @@ npm run test:e2e
 - It is made for one computer. For the internet it needs HTTPS, a real mail service, and hosting that keeps the SQLite file and runs the worker.
 - If the worker stops in the moment between the mail server accepting an email and the database saving that, the email is sent again. Both copies have the same Message-ID.
 - The reminder goes out within a minute after the 24 hours are over, not on the exact second.
-- `ADMIN` and `MEMBER` accounts have the same rights in this version.
+- Every team member sees all leads. The owner says who is responsible and does not limit access.
+- There is no "forgot password" email. An admin sets a new password on the Team page.
+- On phones and tablets, use the status menu on a card. Dragging needs a mouse.
+- When two people edit the same field of a lead at the same time, the later save wins. Both changes are in the history.
 - The chart groups signups by days in UTC.
