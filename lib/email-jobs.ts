@@ -54,6 +54,11 @@ export async function processDueJobs({ now = new Date(), send = sendEmail, limit
     const release = (data: Parameters<typeof prisma.emailLog.updateMany>[0]["data"]) =>
       prisma.emailLog.updateMany({ where: { id, deliveryStatus: "PROCESSING", lockedAt: now }, data: { lockedAt: null, ...data } });
 
+    if (job.lead.unsubscribedAt) {
+      await release({ deliveryStatus: "SKIPPED", attemptCount: { decrement: 1 }, errorMessage: "Not sent, because this person unsubscribed." });
+      result.skipped++;
+      continue;
+    }
     if (job.emailType === "REMINDER") {
       if (job.lead.status !== "NEW") {
         await release({ deliveryStatus: "SKIPPED", attemptCount: { decrement: 1 }, errorMessage: "Not sent, because the lead was no longer New." });
@@ -68,7 +73,7 @@ export async function processDueJobs({ now = new Date(), send = sendEmail, limit
     }
 
     try {
-      await send(job.emailType, { jobId: job.id, name: job.lead.name, email: job.lead.email });
+      await send(job.emailType, { jobId: job.id, leadId: job.leadId, name: job.lead.name, email: job.lead.email, subject: job.subject, body: job.body, replyTo: job.replyTo });
     } catch (error) {
       const { message, permanent } = describeFailure(error);
       const last = permanent || job.attemptCount >= MAX_ATTEMPTS;

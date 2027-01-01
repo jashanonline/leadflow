@@ -8,9 +8,9 @@ const steps = [
   "You see LeadFlow with example leads and decide if it fits.",
 ];
 
-export function WelcomeEmail({ name }: { name: string }) {
+export function WelcomeEmail({ name, leave }: { name: string; leave: string }) {
   return (
-    <EmailLayout preview="Thank you for signing up. Here is what happens next." heading={`Welcome, ${firstName(name)}`} action="Visit LeadFlow">
+    <EmailLayout leave={leave} preview="Thank you for signing up. Here is what happens next." heading={`Welcome, ${firstName(name)}`} action="Visit LeadFlow">
       <p style={{ margin: "0 0 16px" }}>Thank you for signing up for early access.</p>
       <p style={{ margin: "0 0 24px" }}>LeadFlow keeps every new lead in one list, shows your team who still needs a call, and sends the follow-up emails for you.</p>
       <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>What happens next</h2>
@@ -21,7 +21,7 @@ export function WelcomeEmail({ name }: { name: string }) {
   );
 }
 
-export const welcomeText = (name: string) => `Welcome, ${firstName(name)}
+export const welcomeText = (name: string, leave: string) => `Welcome, ${firstName(name)}
 
 Thank you for signing up for early access.
 
@@ -32,5 +32,5 @@ ${steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}
 
 Visit LeadFlow: ${appUrl()}
 
-${textFooter}
+${textFooter(leave)}
 `;

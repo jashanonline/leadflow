@@ -36,9 +36,9 @@ function hostOf(url?: string | null) {
 }
 
 /** The JSON body, or undefined when it is too large or not JSON. */
-export async function readJson(request: Request): Promise<unknown> {
+export async function readJson(request: Request, limit = 30_000): Promise<unknown> {
   const text = await request.text();
-  if (text.length > 10_000) return undefined;
+  if (text.length > limit) return undefined;
   try {
     return JSON.parse(text);
   } catch {
@@ -76,8 +76,8 @@ export const adminOnly = <C = unknown>(handler: TeamHandler<C>) =>
   teamOnly<C>(async (request, context, user) => (user.role === "ADMIN" ? handler(request, context, user) : fail(403, "Only an admin can do this.")));
 
 /** Checks the body of a request. The answer is either the clean data or the refusal. */
-export async function readBody<T>(request: Request, schema: z.ZodType<T>): Promise<{ data: T } | { refused: Response }> {
-  const parsed = schema.safeParse(await readJson(request));
+export async function readBody<T>(request: Request, schema: z.ZodType<T>, limit?: number): Promise<{ data: T } | { refused: Response }> {
+  const parsed = schema.safeParse(await readJson(request, limit));
   if (parsed.success) return { data: parsed.data };
   const fields = fieldErrors(parsed.error);
   return { refused: fail(422, Object.values(fields)[0] ?? "Please check the form.", { fields }) };

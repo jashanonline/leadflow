@@ -3,7 +3,7 @@ import { fail, ok, readJson, refuseOtherSites, safely, teamOnly } from "@/lib/ap
 import { processDueJobs } from "@/lib/email-jobs";
 import { DuplicateEmailError, listLeads, registerLead } from "@/lib/leads";
 import { clientAddress, takeTry } from "@/lib/rate-limit";
-import { fieldErrors, leadQuerySchema, leadSchema } from "@/lib/validation";
+import { fieldErrors, leadQuerySchema, signupSchema } from "@/lib/validation";
 
 const WINDOW = 10 * 60 * 1000;
 
@@ -12,7 +12,7 @@ export const POST = safely(async (request) => {
   const refused = refuseOtherSites(request);
   if (refused) return refused;
 
-  const parsed = leadSchema.safeParse(await readJson(request));
+  const parsed = signupSchema.safeParse(await readJson(request));
   if (!parsed.success) return fail(422, "Please check the form.", { fields: fieldErrors(parsed.error) });
 
   // Without a trusted proxy every visitor shares one address, so that limit is higher.
@@ -21,7 +21,8 @@ export const POST = safely(async (request) => {
   if (!tries.allowed) return fail(429, "Too many signups right now. Please try again in a few minutes.", { retryAfter: tries.retryAfter });
 
   try {
-    const lead = await registerLead(parsed.data);
+    const { utmSource, utmCampaign, ...person } = parsed.data;
+    const lead = await registerLead(person, new Date(), { utmSource, utmCampaign });
     // Send the welcome email after the answer. If this fails, the worker takes over.
     after(() => processDueJobs({ leadId: lead.id, type: "WELCOME" }).catch(() => console.error("The welcome email waits for the worker.")));
   } catch (error) {
@@ -31,7 +32,7 @@ export const POST = safely(async (request) => {
   return ok({ message: "You are on the list." }, 201);
 });
 
-/** Private: list, search (q), filter (status, owner), sort and page. */
+/** Private: list, search (q), filter (status, owner, tag), sort and page. */
 export const GET = teamOnly(async (request, _context, user) => {
   const query = leadQuerySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
   return ok(await listLeads(query, user.id));

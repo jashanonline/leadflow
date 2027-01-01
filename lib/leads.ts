@@ -1,18 +1,20 @@
 import { Prisma } from "@/generated/prisma/client";
-import { DAY_MS, LEAD_STATUSES, STATUS_LABELS, type ActivityType, type LeadStatus } from "./constants";
+import { DAY_MS, LEAD_STATUSES, LOST_LABELS, MAX_TAGS, money, readTags, STATUS_LABELS, writeTags, type ActivityType, type LeadSource, type LeadStatus } from "./constants";
 import { prisma } from "./prisma";
 import { reminderDelayMs } from "./schedule";
-import type { EmailQuery, LeadChanges, LeadInput, LeadQuery } from "./validation";
+import { importRowSchema, type BulkChanges, type EmailQuery, type LeadChanges, type LeadInput, type LeadQuery } from "./validation";
 
 export class DuplicateEmailError extends Error {}
 
 const isDuplicate = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 const digits = (phone: string) => phone.replace(/\D/g, "");
 
-type Extra = { addedBy?: string; sendEmails?: boolean };
+type Extra = { addedBy?: string; sendEmails?: boolean; source?: LeadSource; value?: number; tags?: string[]; utmSource?: string; utmCampaign?: string };
+
+const FIRST_ENTRY: Record<LeadSource, string> = { WEBSITE: "Signed up on the website", MANUAL: "Added the lead", IMPORT: "Imported the lead from a file" };
 
 /** Saves the lead and both of its email jobs together, or nothing at all. */
-export async function registerLead({ name, email, phone }: LeadInput, now = new Date(), { addedBy, sendEmails = true }: Extra = {}) {
+export async function registerLead({ name, email, phone }: LeadInput, now = new Date(), { addedBy, sendEmails = true, source = addedBy ? "MANUAL" : "WEBSITE", value, tags = [], utmSource, utmCampaign }: Extra = {}) {
   const reminderAt = new Date(now.getTime() + reminderDelayMs());
   try {
     return await prisma.lead.create({
@@ -21,9 +23,13 @@ export async function registerLead({ name, email, phone }: LeadInput, now = new 
         email,
         phone,
         phoneDigits: digits(phone),
-        source: addedBy ? "MANUAL" : "WEBSITE",
+        source,
+        value,
+        tags: writeTags(tags),
+        utmSource,
+        utmCampaign,
         createdAt: now,
-        activities: { create: { type: "CREATED", text: addedBy ? "Added the lead" : "Signed up on the website", author: addedBy ?? name, createdAt: now } },
+        activities: { create: { type: "CREATED", text: FIRST_ENTRY[source], author: addedBy ?? name, createdAt: now } },
         emails: {
           create: sendEmails
             ? [
@@ -53,15 +59,15 @@ const pageInfo = (total: number, page: number, pageSize: number) => {
   return { total, pages, pageSize, page: Math.min(page, pages) };
 };
 
-type Filters = Pick<LeadQuery, "q" | "status" | "owner">;
+type Filters = Pick<LeadQuery, "q" | "status" | "owner" | "tag">;
 
-function filterLeads({ q, status, owner }: Filters, userId: string): Prisma.LeadWhereInput {
+function filterLeads({ q, status, owner, tag }: Filters, userId: string): Prisma.LeadWhereInput {
   const ownerId = owner === "me" ? userId : owner === "none" ? null : owner;
-  return { ...searchLeads(q), ...(status ? { status } : {}), ...(owner ? { ownerId } : {}) };
+  return { ...searchLeads(q), ...(status ? { status } : {}), ...(owner ? { ownerId } : {}), ...(tag ? { tags: { contains: `|${tag}|` } } : {}) };
 }
 
 const rowFields = {
-  id: true, name: true, email: true, phone: true, status: true, createdAt: true, updatedAt: true, followUpOn: true,
+  id: true, name: true, email: true, phone: true, status: true, createdAt: true, updatedAt: true, followUpOn: true, value: true, tags: true,
   owner: { select: { id: true, name: true } },
 } satisfies Prisma.LeadSelect;
 
@@ -87,11 +93,11 @@ export function getBoard(filters: Filters, userId: string) {
   return Promise.all(
     LEAD_STATUSES.map(async (status) => {
       const where = filterLeads({ ...filters, status }, userId);
-      const [total, leads] = await Promise.all([
-        prisma.lead.count({ where }),
+      const [all, leads] = await Promise.all([
+        prisma.lead.aggregate({ where, _count: { _all: true }, _sum: { value: true } }),
         prisma.lead.findMany({ where, select: rowFields, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: COLUMN_SIZE }),
       ]);
-      return { status, total, leads };
+      return { status, total: all._count._all, value: all._sum.value ?? 0, leads };
     }),
   );
 }
@@ -111,7 +117,7 @@ export function listFollowUps(now = Date.now()) {
 export function exportLeads(filters: Filters, userId: string) {
   return prisma.lead.findMany({
     where: filterLeads(filters, userId),
-    select: { ...rowFields, source: true },
+    select: { ...rowFields, source: true, lostReason: true, utmSource: true, utmCampaign: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
 }
@@ -122,9 +128,13 @@ export function getLead(id: string) {
     select: {
       ...rowFields,
       source: true,
+      lostReason: true,
+      utmSource: true,
+      utmCampaign: true,
+      unsubscribedAt: true,
       activities: { select: { id: true, type: true, text: true, author: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100 },
       emails: {
-        select: { id: true, emailType: true, deliveryStatus: true, scheduledAt: true, sentAt: true, attemptCount: true, errorMessage: true },
+        select: { id: true, emailType: true, deliveryStatus: true, scheduledAt: true, sentAt: true, attemptCount: true, errorMessage: true, subject: true, body: true },
         orderBy: { scheduledAt: "asc" },
       },
     },
@@ -132,6 +142,7 @@ export function getLead(id: string) {
 }
 
 export class UnknownOwnerError extends Error {}
+export class NotLostError extends Error {}
 
 const showDay = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -140,7 +151,7 @@ const showDay = (day: string) =>
 export async function updateLead(id: string, changes: LeadChanges, author: string) {
   try {
     const found = await prisma.$transaction(async (tx) => {
-      const lead = await tx.lead.findUnique({ where: { id }, select: rowFields });
+      const lead = await tx.lead.findUnique({ where: { id }, select: { ...rowFields, lostReason: true } });
       if (!lead) return false;
       const log: { type: ActivityType; text: string }[] = [];
       const data: Prisma.LeadUncheckedUpdateInput = {};
@@ -158,6 +169,20 @@ export async function updateLead(id: string, changes: LeadChanges, author: strin
       if (changes.followUpOn !== undefined && changes.followUpOn !== lead.followUpOn) {
         data.followUpOn = changes.followUpOn;
         log.push({ type: "FOLLOW_UP", text: changes.followUpOn ? `Planned a follow-up for ${showDay(changes.followUpOn)}` : "Removed the follow-up date" });
+      }
+      if (changes.lostReason && (changes.status ?? lead.status) !== "LOST") throw new NotLostError();
+      if (changes.lostReason !== undefined && changes.lostReason !== lead.lostReason) {
+        data.lostReason = changes.lostReason;
+        log.push({ type: "EDITED", text: changes.lostReason ? `Gave the reason: ${LOST_LABELS[changes.lostReason]}` : "Removed the reason" });
+      } else if (data.status && lead.lostReason) data.lostReason = null; // The lead is open or sold again
+      if (changes.value !== undefined && changes.value !== lead.value) {
+        data.value = changes.value;
+        log.push({ type: "EDITED", text: changes.value === null ? "Removed the value" : `Set the value to ${money(changes.value)}` });
+      }
+      const tags = changes.tags && writeTags(changes.tags);
+      if (tags !== undefined && tags !== lead.tags) {
+        data.tags = tags;
+        log.push({ type: "EDITED", text: tags ? `Changed the tags to ${readTags(tags).join(", ")}` : "Removed all tags" });
       }
       const edited = (["name", "email", "phone"] as const).filter((field) => changes[field] !== undefined && changes[field] !== lead[field]);
       for (const field of edited) data[field] = changes[field];
@@ -179,8 +204,49 @@ export async function addNote(leadId: string, text: string, author: string) {
   return getLead(leadId);
 }
 
-/** Also deletes the lead's emails and history. */
-export const deleteLead = async (id: string) => (await prisma.lead.deleteMany({ where: { id } })).count > 0;
+/** Also deletes the emails and history of each lead. */
+export const deleteLeads = async (ids: string[]) => (await prisma.lead.deleteMany({ where: { id: { in: ids } } })).count;
+export const deleteLead = async (id: string) => (await deleteLeads([id])) > 0;
+
+/** The same change for many leads. Each one gets its own line in the history. */
+export async function updateLeads({ ids, addTag, ...changes }: BulkChanges, author: string) {
+  let changed = 0;
+  for (const id of new Set(ids)) {
+    const lead = await prisma.lead.findUnique({ where: { id }, select: { tags: true } });
+    if (!lead) continue;
+    const tags = readTags(lead.tags);
+    const tagged = addTag && !tags.includes(addTag) && tags.length < MAX_TAGS ? { tags: [...tags, addTag] } : {};
+    if (await updateLead(id, { ...changes, ...tagged }, author)) changed += 1;
+  }
+  return changed;
+}
+
+/** Saves the good lines of a file and says what is wrong with the others. Imported people get no automatic emails. */
+export async function importLeads(rows: unknown[], author: string) {
+  const result = { added: 0, duplicates: 0, problems: [] as { line: number; text: string }[] };
+  for (const [i, row] of rows.entries()) {
+    const parsed = importRowSchema.safeParse(row);
+    if (!parsed.success) {
+      result.problems.push({ line: i + 1, text: parsed.error.issues[0].message });
+      continue;
+    }
+    const { value, tags, ...person } = parsed.data;
+    try {
+      await registerLead(person, new Date(), { addedBy: author, source: "IMPORT", sendEmails: false, value, tags });
+      result.added += 1;
+    } catch (error) {
+      if (!(error instanceof DuplicateEmailError)) throw error;
+      result.duplicates += 1;
+    }
+  }
+  return result;
+}
+
+/** Every tag in use, for the filter. */
+export async function listTags() {
+  const rows = await prisma.lead.findMany({ where: { tags: { not: "" } }, select: { tags: true }, distinct: ["tags"] });
+  return [...new Set(rows.flatMap((row) => readTags(row.tags)))].sort();
+}
 
 export async function getStats(days: 7 | 30, now = new Date()) {
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
@@ -219,7 +285,7 @@ export async function listEmails({ q, type, status, page, pageSize }: EmailQuery
   const emails = await prisma.emailLog.findMany({
     where,
     select: {
-      id: true, emailType: true, deliveryStatus: true, scheduledAt: true, sentAt: true, attemptCount: true, errorMessage: true,
+      id: true, emailType: true, deliveryStatus: true, scheduledAt: true, sentAt: true, attemptCount: true, errorMessage: true, subject: true,
       lead: { select: { id: true, name: true, email: true } },
     },
     orderBy: [{ scheduledAt: "desc" }, { id: "desc" }],

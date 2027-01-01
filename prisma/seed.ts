@@ -1,6 +1,6 @@
 import "dotenv/config";
-import type { DeliveryStatus, LeadStatus } from "../generated/prisma/client";
-import { DAY_MS, STATUS_LABELS } from "../lib/constants";
+import type { DeliveryStatus, LeadStatus, LostReason } from "../generated/prisma/client";
+import { DAY_MS, STATUS_LABELS, writeTags } from "../lib/constants";
 import { prisma } from "../lib/prisma";
 
 // Made-up people. example.test can never receive mail, and 555-01xx numbers are reserved for fiction.
@@ -23,6 +23,20 @@ const notes: Record<string, string> = {
   "Sofia Reyes": "Bought after the demo call.",
   "Emma Walsh": "Chose another product.",
 };
+// Made-up amounts in dollars, tags, links and reasons.
+const values: Record<string, number> = {
+  "Hannah Pierce": 1200, "Daniel Okafor": 800, "Mei Tanaka": 2400, "Lucas Moreau": 3600, "Marcus Lee": 1500, "Sofia Reyes": 2400, "Omar Haddad": 5200,
+  "Grace Whitfield": 1800, "Emma Walsh": 900, "Chloe Bennett": 1200, "Ingrid Solberg": 4800, "Mateo Alvarez": 2000, "Isabelle Laurent": 2900, "Noah Fischer": 1200,
+  "Freya Lindqvist": 3600, "Jonah Whitaker": 1500, "Victor Santos": 2400, "Zoe Papadakis": 700,
+};
+const tags: Record<string, string[]> = { "Lucas Moreau": ["price list", "vip"], "Omar Haddad": ["vip"], "Ingrid Solberg": ["vip"], "Hannah Pierce": ["demo call"], "Marcus Lee": ["demo call"], "Isabelle Laurent": ["price list"] };
+const links = [["google", "winter offer"], null, ["newsletter", "december news"], ["google", "winter offer"], ["facebook", "new year"], null] as const;
+const reasons: Record<string, LostReason> = { "Emma Walsh": "COMPETITOR", "Mateo Alvarez": "PRICE", "Tariq Aziz": "NO_REPLY", "Leila Farouk": "PRICE" };
+const templates = [
+  { name: "After a call", subject: "Good to talk to you, {{first_name}}", body: "Hi {{first_name}},\n\nThank you for your time on the phone today.\n\nAs promised, here is a short summary of what we talked about. If I missed something, just answer this email.\n\nBest regards,\n{{my_name}}" },
+  { name: "Could not reach you", subject: "I tried to call you", body: "Hi {{first_name}},\n\nI tried to call you today and could not reach you.\n\nWhich day and time suit you best this week? Answer this email and I will call you then.\n\nBest regards,\n{{my_name}}" },
+  { name: "Price list", subject: "The prices you asked for", body: "Hi {{first_name}},\n\nYou asked about our prices. Tell me how many people are on your team, and I will send you an offer that fits.\n\nBest regards,\n{{my_name}}" },
+];
 const AUTHOR = "Sample Member";
 
 async function main() {
@@ -41,6 +55,8 @@ async function main() {
     await prisma.lead.create({
       data: {
         name, email, status, createdAt, updatedAt,
+        value: values[name], tags: writeTags(tags[name] ?? []), lostReason: reasons[name],
+        utmSource: links[i % links.length]?.[0], utmCampaign: links[i % links.length]?.[1],
         followUpOn: day === undefined ? null : new Date(now + day * DAY_MS).toISOString().slice(0, 10),
         activities: {
           create: [
@@ -73,6 +89,8 @@ async function main() {
     });
     added += 1;
   }
+  // Only in a new database, so a template that the team deleted does not come back.
+  if (added === people.length && !(await prisma.emailTemplate.count())) await prisma.emailTemplate.createMany({ data: templates });
   console.log(added ? `Added ${added} made-up leads.` : "The made-up leads are already there. Nothing was changed.");
 }
 

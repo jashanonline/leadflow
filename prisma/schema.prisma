@@ -22,6 +22,7 @@ enum LeadStatus {
 enum EmailType {
   WELCOME
   REMINDER
+  PERSONAL // Written by a team member
 }
 
 enum DeliveryStatus {
@@ -35,6 +36,15 @@ enum DeliveryStatus {
 enum LeadSource {
   WEBSITE
   MANUAL // Added by a team member
+  IMPORT // Read from a CSV file
+}
+
+enum LostReason {
+  PRICE
+  NO_REPLY
+  COMPETITOR
+  NOT_A_FIT
+  OTHER
 }
 
 enum ActivityType {
@@ -44,6 +54,7 @@ enum ActivityType {
   OWNER
   FOLLOW_UP
   EDITED
+  EMAIL
 }
 
 model User {
@@ -59,20 +70,26 @@ model User {
 }
 
 model Lead {
-  id          String     @id @default(cuid())
-  name        String
-  email       String     @unique
-  phone       String
-  phoneDigits String // The same number without spaces and signs, for searching
-  status      LeadStatus @default(NEW)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-  source      LeadSource @default(WEBSITE)
-  ownerId     String? // The team member who looks after this lead
-  owner       User?      @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  followUpOn  String? // A calendar day like 2027-01-31, without a time or time zone
-  emails      EmailLog[]
-  activities  Activity[]
+  id             String      @id @default(cuid())
+  name           String
+  email          String      @unique
+  phone          String
+  phoneDigits    String // The same number without spaces and signs, for searching
+  status         LeadStatus  @default(NEW)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  source         LeadSource  @default(WEBSITE)
+  ownerId        String? // The team member who looks after this lead
+  owner          User?       @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  followUpOn     String? // A calendar day like 2027-01-31, without a time or time zone
+  value          Int? // What the sale is worth, in whole US dollars
+  tags           String      @default("") // Like "|vip|spring sale|", so one tag can be found exactly
+  lostReason     LostReason?
+  utmSource      String? // From the link the visitor came through, like "google"
+  utmCampaign    String?
+  unsubscribedAt DateTime? // No emails after this moment
+  emails         EmailLog[]
+  activities     Activity[]
 
   @@index([status, createdAt])
   @@index([createdAt])
@@ -85,6 +102,10 @@ model EmailLog {
   leadId         String
   lead           Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
   emailType      EmailType
+  slot           String         @default("") // Empty for automatic emails, a random value for personal ones
+  subject        String? // Subject, text and reply address are only saved for personal emails
+  body           String?
+  replyTo        String?
   deliveryStatus DeliveryStatus @default(PENDING)
   scheduledAt    DateTime
   nextAttemptAt  DateTime // Same as scheduledAt until an attempt fails
@@ -95,7 +116,7 @@ model EmailLog {
   createdAt      DateTime       @default(now())
 
   // One welcome and one reminder for each lead, enforced by the database
-  @@unique([leadId, emailType])
+  @@unique([leadId, emailType, slot])
   @@index([deliveryStatus, nextAttemptAt])
   @@index([scheduledAt])
 }
@@ -110,6 +131,15 @@ model Activity {
   createdAt DateTime     @default(now())
 
   @@index([leadId, createdAt])
+}
+
+model EmailTemplate {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  subject   String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model RateLimit {

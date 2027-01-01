@@ -1,5 +1,5 @@
 import { adminOnly, fail, ok, readBody, teamOnly } from "@/lib/api";
-import { deleteLead, DuplicateEmailError, getLead, UnknownOwnerError, updateLead } from "@/lib/leads";
+import { deleteLead, DuplicateEmailError, getLead, NotLostError, UnknownOwnerError, updateLead } from "@/lib/leads";
 import { leadChangesSchema } from "@/lib/validation";
 
 type Context = { params: Promise<{ id: string }> };
@@ -10,7 +10,7 @@ export const GET = teamOnly<Context>(async (_request, { params }) => {
   return lead ? ok(lead) : gone();
 });
 
-/** Changes the status, owner, follow-up date or contact details. */
+/** Changes the status, owner, follow-up date, value, tags, reason or contact details. */
 export const PATCH = teamOnly<Context>(async (request, { params }, user) => {
   const body = await readBody(request, leadChangesSchema);
   if ("refused" in body) return body.refused;
@@ -20,6 +20,7 @@ export const PATCH = teamOnly<Context>(async (request, { params }, user) => {
   } catch (error) {
     if (error instanceof DuplicateEmailError) return fail(409, "Another lead has this email address.", { fields: { email: "Another lead has this email address." } });
     if (error instanceof UnknownOwnerError) return fail(422, "This team member no longer exists.");
+    if (error instanceof NotLostError) return fail(422, "Only a lost lead can have a reason.");
     throw error;
   }
 });

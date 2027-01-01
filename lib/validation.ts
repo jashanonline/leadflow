@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DELIVERY_STATUSES, EMAIL_TYPES, LEAD_STATUSES, PAGE_SIZE, ROLES } from "./constants";
+import { DELIVERY_STATUSES, EMAIL_TYPES, LEAD_STATUSES, LOST_REASONS, MAX_IMPORT, MAX_TAGS, PAGE_SIZE, ROLES } from "./constants";
 
 const digits = (value: string) => value.replace(/\D/g, "");
 
@@ -28,7 +28,20 @@ export const leadSchema = z.object({
 export type LeadInput = z.infer<typeof leadSchema>;
 export type FieldErrors = Partial<Record<string, string>>;
 
+// Part of a link that anyone can change, so an odd value is left out and never blocks a signup.
+const campaign = z.string().trim().min(1).max(60).regex(/^[\p{L}\p{N} ._+-]+$/u).optional().catch(undefined);
+export const signupSchema = leadSchema.extend({ utmSource: campaign, utmCampaign: campaign });
+
 const id = z.string().min(1).max(40);
+const value = z.number("Enter an amount in dollars.").int("Use whole dollars.").min(0, "Enter 0 or more.").max(100_000_000, "This amount is too large.");
+const tag = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, "Write a tag first.")
+  .max(24, "Use 24 characters or fewer for a tag.")
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N} &+-]*$/u, "Use letters, digits and spaces for a tag.");
+const tags = z.array(tag).max(MAX_TAGS, `Use ${MAX_TAGS} tags or fewer.`);
 const day = z.iso.date("Choose a valid date.");
 
 /** What the team may change on a lead. Only the given fields change. */
@@ -37,12 +50,31 @@ export const leadChangesSchema = leadSchema
     status: z.enum(LEAD_STATUSES, "Choose a valid status."),
     ownerId: id.nullable(),
     followUpOn: day.nullable(),
+    value: value.nullable(),
+    tags,
+    lostReason: z.enum(LOST_REASONS, "Choose a reason.").nullable(),
   })
   .partial()
   .refine((changes) => Object.keys(changes).length > 0, "Nothing was changed.");
 export type LeadChanges = z.infer<typeof leadChangesSchema>;
 
 export const manualLeadSchema = leadSchema.extend({ sendEmails: z.boolean().default(false) });
+
+const leadIds = z.array(id).min(1, "Choose at least one lead.").max(100, "Choose 100 leads or fewer.");
+export const bulkSchema = z
+  .object({ ids: leadIds, status: z.enum(LEAD_STATUSES).optional(), ownerId: id.nullable().optional(), addTag: tag.optional() })
+  .refine(({ status, ownerId, addTag }) => status !== undefined || ownerId !== undefined || addTag !== undefined, "Nothing was changed.");
+export type BulkChanges = z.infer<typeof bulkSchema>;
+export const bulkDeleteSchema = z.object({ ids: leadIds });
+
+/** One line of an imported file. The lines are checked one by one, so a wrong one does not stop the others. */
+export const importRowSchema = leadSchema.extend({ value: value.optional(), tags: tags.default([]) });
+export const importSchema = z.object({ rows: z.array(z.unknown()).min(1, "The file has no leads.").max(MAX_IMPORT, `Import ${MAX_IMPORT} leads or fewer at a time.`) });
+
+const subject = z.string("Write a subject.").trim().min(1, "Write a subject.").max(150, "Use 150 characters or fewer.").refine((v) => !/\p{Cc}/u.test(v), "Use one line only.");
+const text = z.string("Write the email first.").trim().min(1, "Write the email first.").max(5000, "Use 5,000 characters or fewer.");
+export const personalEmailSchema = z.object({ subject, body: text });
+export const templateSchema = z.object({ name: z.string("Give the template a name.").trim().min(1, "Give the template a name.").max(60, "Use 60 characters or fewer."), subject, body: text });
 
 export const noteSchema = z.object({
   text: z.string("Write a note first.").trim().min(1, "Write a note first.").max(2000, "Use 2,000 characters or fewer."),
@@ -83,6 +115,7 @@ export const leadQuerySchema = z.object({
   status: z.enum(LEAD_STATUSES).optional().catch(undefined),
   // "me", "none" or the ID of a team member
   owner: id.optional().catch(undefined),
+  tag: tag.optional().catch(undefined),
   sort: z.enum(["newest", "oldest"]).catch("newest"),
   page,
   pageSize: z.coerce.number().int().min(1).max(100).catch(PAGE_SIZE),
@@ -99,6 +132,9 @@ export const emailQuerySchema = z.object({
 export type EmailQuery = z.infer<typeof emailQuerySchema>;
 
 export const daysSchema = z.union([z.literal(7), z.literal(30)]).catch(30);
+
+/** The period of the reports. 0 means all time. */
+export const periodSchema = z.union([z.literal(30), z.literal(90), z.literal(365), z.literal(0)]).catch(90);
 
 /** The first message for each field. */
 export function fieldErrors(error: z.ZodError): FieldErrors {
