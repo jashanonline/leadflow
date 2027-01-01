@@ -1,4 +1,4 @@
-import type { EmailType } from "./constants";
+import type { EmailType, LeadStatus } from "./constants";
 import { describeFailure, sendEmail, type SendEmail } from "./email";
 import { prisma } from "./prisma";
 import { reminderDelayMs } from "./schedule";
@@ -23,6 +23,27 @@ async function recoverStaleJobs(now: Date) {
     where: { ...stale, attemptCount: { lt: MAX_ATTEMPTS } },
     data: { deliveryStatus: "PENDING", lockedAt: null, nextAttemptAt: now, errorMessage: "Sending was interrupted." },
   });
+}
+
+/** Things can change between planning an email and sending it. */
+async function reasonToSkip({ emailType, slot, leadId, lead }: { emailType: EmailType; slot: string; leadId: string; lead: { status: LeadStatus; unsubscribedAt: Date | null } }, now: Date) {
+  if (lead.unsubscribedAt) return "this person unsubscribed";
+  if (emailType === "REMINDER") {
+    if (lead.status !== "NEW") return "the lead was no longer New";
+    if (await prisma.booking.count({ where: { leadId, status: "BOOKED", startsAt: { gt: now } } })) return "a call is already booked";
+  }
+  if (emailType === "AUTOMATION") {
+    const rule = await prisma.automation.findUnique({ where: { id: slot } });
+    if (!rule?.active) return "the automation was switched off";
+    if (rule.status !== lead.status) return "the lead has another status now";
+  }
+  if (emailType === "BOOKING") {
+    const call = await prisma.booking.findUnique({ where: { id: slot.split(":")[0] } });
+    if (call?.status !== "BOOKED") return "the call was cancelled or moved";
+    if (call.startsAt <= now) return "the call has already started";
+  }
+  if (emailType === "QUOTE" && (await prisma.quote.findUnique({ where: { id: slot } }))?.status !== "SENT") return "the quote is no longer open";
+  return null;
 }
 
 /**
@@ -54,17 +75,13 @@ export async function processDueJobs({ now = new Date(), send = sendEmail, limit
     const release = (data: Parameters<typeof prisma.emailLog.updateMany>[0]["data"]) =>
       prisma.emailLog.updateMany({ where: { id, deliveryStatus: "PROCESSING", lockedAt: now }, data: { lockedAt: null, ...data } });
 
-    if (job.lead.unsubscribedAt) {
-      await release({ deliveryStatus: "SKIPPED", attemptCount: { decrement: 1 }, errorMessage: "Not sent, because this person unsubscribed." });
+    const reason = await reasonToSkip(job, now);
+    if (reason) {
+      await release({ deliveryStatus: "SKIPPED", attemptCount: { decrement: 1 }, errorMessage: `Not sent, because ${reason}.` });
       result.skipped++;
       continue;
     }
     if (job.emailType === "REMINDER") {
-      if (job.lead.status !== "NEW") {
-        await release({ deliveryStatus: "SKIPPED", attemptCount: { decrement: 1 }, errorMessage: "Not sent, because the lead was no longer New." });
-        result.skipped++;
-        continue;
-      }
       const allowedFrom = new Date(job.lead.createdAt.getTime() + reminderDelayMs());
       if (allowedFrom > now) {
         await release({ deliveryStatus: "PENDING", attemptCount: { decrement: 1 }, scheduledAt: allowedFrom, nextAttemptAt: allowedFrom });

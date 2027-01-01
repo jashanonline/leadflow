@@ -6,9 +6,9 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0];
 const font = "Geist, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
 /** Tables and inline styles, because many mail programs ignore everything else. */
-type Props = { title?: string; preview: string; heading?: string; children: ReactNode; action?: string; leave: string };
+type Props = { title?: string; preview: string; heading?: string; children: ReactNode; action?: string; href?: string; leave: string };
 
-export function EmailLayout({ preview, heading, title = heading, children, action, leave }: Props) {
+export function EmailLayout({ preview, heading, title = heading, children, action, href = appUrl(), leave }: Props) {
   return (
     <html lang="en">
       <head>
@@ -33,7 +33,7 @@ export function EmailLayout({ preview, heading, title = heading, children, actio
                         {heading && <h1 style={{ margin: "0 0 16px", fontSize: 26, lineHeight: "32px", letterSpacing: "-0.02em" }}>{heading}</h1>}
                         {children}
                         {action && <p style={{ margin: "28px 0 0" }}>
-                          <a href={appUrl()} style={{ display: "inline-block", backgroundColor: "#4f46e5", color: "#ffffff", textDecoration: "none", fontWeight: 600, padding: "12px 22px", borderRadius: 8 }}>{action}</a>
+                          <a href={href} style={{ display: "inline-block", backgroundColor: "#4f46e5", color: "#ffffff", textDecoration: "none", fontWeight: 600, padding: "12px 22px", borderRadius: 8 }}>{action}</a>
                         </p>}
                       </td>
                     </tr>

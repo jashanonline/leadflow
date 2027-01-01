@@ -1,7 +1,9 @@
 import { Prisma } from "@/generated/prisma/client";
 import { DAY_MS, LEAD_STATUSES, LOST_LABELS, MAX_TAGS, money, readTags, STATUS_LABELS, writeTags, type ActivityType, type LeadSource, type LeadStatus } from "./constants";
+import { notify } from "./notifications";
 import { prisma } from "./prisma";
 import { reminderDelayMs } from "./schedule";
+import { scoreLead } from "./score";
 import { importRowSchema, type BulkChanges, type EmailQuery, type LeadChanges, type LeadInput, type LeadQuery } from "./validation";
 
 export class DuplicateEmailError extends Error {}
@@ -29,6 +31,8 @@ export async function registerLead({ name, email, phone }: LeadInput, now = new 
         utmSource,
         utmCampaign,
         createdAt: now,
+        statusChangedAt: now,
+        ...(source === "WEBSITE" ? { notifications: notify(`${name} signed up`, now) } : {}),
         activities: { create: { type: "CREATED", text: FIRST_ENTRY[source], author: addedBy ?? name, createdAt: now } },
         emails: {
           create: sendEmails
@@ -69,7 +73,12 @@ function filterLeads({ q, status, owner, tag }: Filters, userId: string): Prisma
 const rowFields = {
   id: true, name: true, email: true, phone: true, status: true, createdAt: true, updatedAt: true, followUpOn: true, value: true, tags: true,
   owner: { select: { id: true, name: true } },
+  unsubscribedAt: true,
+  bookings: { where: { status: "BOOKED" }, select: { startsAt: true }, orderBy: { startsAt: "desc" }, take: 1 },
+  quotes: { where: { status: "SENT" }, select: { validUntil: true } },
 } satisfies Prisma.LeadSelect;
+
+const withScore = <T extends Parameters<typeof scoreLead>[0]>(lead: T) => ({ ...lead, score: scoreLead(lead) });
 
 export async function listLeads({ sort, page, pageSize, ...filters }: LeadQuery, userId = "") {
   const where = filterLeads(filters, userId);
@@ -82,7 +91,7 @@ export async function listLeads({ sort, page, pageSize, ...filters }: LeadQuery,
     skip: (info.page - 1) * pageSize,
     take: pageSize,
   });
-  return { leads, ...info };
+  return { leads: leads.map(withScore), ...info };
 }
 export type LeadRow = Awaited<ReturnType<typeof listLeads>>["leads"][number];
 
@@ -97,21 +106,28 @@ export function getBoard(filters: Filters, userId: string) {
         prisma.lead.aggregate({ where, _count: { _all: true }, _sum: { value: true } }),
         prisma.lead.findMany({ where, select: rowFields, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: COLUMN_SIZE }),
       ]);
-      return { status, total: all._count._all, value: all._sum.value ?? 0, leads };
+      return { status, total: all._count._all, value: all._sum.value ?? 0, leads: leads.map(withScore) };
     }),
   );
 }
 export type Board = Awaited<ReturnType<typeof getBoard>>;
 
 /** Open leads with a follow-up day up to tomorrow in UTC. The browser knows the reader's own "today" and decides the rest. */
-export function listFollowUps(now = Date.now()) {
+export async function listFollowUps(now = Date.now()) {
   const until = new Date(now + DAY_MS).toISOString().slice(0, 10);
-  return prisma.lead.findMany({
+  const leads = await prisma.lead.findMany({
     where: { status: { in: ["NEW", "CONTACTED"] }, followUpOn: { lte: until } },
     select: rowFields,
     orderBy: [{ followUpOn: "asc" }, { createdAt: "asc" }],
     take: 50,
   });
+  return leads.map(withScore);
+}
+
+/** The open leads with the highest score. Looks at the newest 500. */
+export async function listHottest(count = 5) {
+  const leads = await prisma.lead.findMany({ where: { status: { in: ["NEW", "CONTACTED"] } }, select: rowFields, orderBy: { createdAt: "desc" }, take: 500 });
+  return leads.map(withScore).sort((a, b) => b.score!.points - a.score!.points).slice(0, count);
 }
 
 export function exportLeads(filters: Filters, userId: string) {
@@ -122,8 +138,8 @@ export function exportLeads(filters: Filters, userId: string) {
   });
 }
 
-export function getLead(id: string) {
-  return prisma.lead.findUnique({
+export async function getLead(id: string) {
+  const lead = await prisma.lead.findUnique({
     where: { id },
     select: {
       ...rowFields,
@@ -131,7 +147,8 @@ export function getLead(id: string) {
       lostReason: true,
       utmSource: true,
       utmCampaign: true,
-      unsubscribedAt: true,
+      bookings: { select: { id: true, startsAt: true, minutes: true, status: true }, orderBy: { startsAt: "desc" }, take: 10 },
+      quotes: { select: { id: true, number: true, total: true, status: true, validUntil: true }, orderBy: { number: "desc" } },
       activities: { select: { id: true, type: true, text: true, author: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100 },
       emails: {
         select: { id: true, emailType: true, deliveryStatus: true, scheduledAt: true, sentAt: true, attemptCount: true, errorMessage: true, subject: true, body: true },
@@ -139,6 +156,7 @@ export function getLead(id: string) {
       },
     },
   });
+  return lead && { ...lead, score: scoreLead({ ...lead, bookings: lead.bookings.filter((b) => b.status === "BOOKED"), quotes: lead.quotes.filter((q) => q.status === "SENT") }) };
 }
 
 export class UnknownOwnerError extends Error {}
@@ -158,6 +176,7 @@ export async function updateLead(id: string, changes: LeadChanges, author: strin
 
       if (changes.status && changes.status !== lead.status) {
         data.status = changes.status;
+        data.statusChangedAt = new Date();
         log.push({ type: "STATUS", text: `Changed the status from ${STATUS_LABELS[lead.status]} to ${STATUS_LABELS[changes.status]}` });
       }
       if (changes.ownerId !== undefined && changes.ownerId !== (lead.owner?.id ?? null)) {

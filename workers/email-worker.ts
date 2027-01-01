@@ -1,6 +1,7 @@
 // Sends due emails once at the start and then every minute. "--once" stops after the first run.
 import "dotenv/config";
 import cron from "node-cron";
+import { planAutomations } from "../lib/automations";
 import { processDueJobs } from "../lib/email-jobs";
 import { prisma } from "../lib/prisma";
 import { reminderDelayMs } from "../lib/schedule";
@@ -10,6 +11,7 @@ let current: Promise<void> | null = null;
 
 async function run() {
   try {
+    await planAutomations();
     const { sent, skipped, retrying, failed } = await processDueJobs();
     if (sent + skipped + retrying + failed) log(`sent ${sent}, skipped ${skipped}, will retry ${retrying}, failed ${failed}`);
   } catch (error) {

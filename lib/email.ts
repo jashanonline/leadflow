@@ -4,7 +4,8 @@ import { PersonalEmail, personalText } from "@/emails/personal";
 import { ReminderEmail, reminderSubject, reminderText } from "@/emails/reminder";
 import { WelcomeEmail, welcomeSubject, welcomeText } from "@/emails/welcome";
 import type { EmailType } from "./constants";
-import { unsubscribeUrl } from "./unsubscribe";
+import { getBookingSettings } from "./booking-settings";
+import { linkTo } from "./links";
 
 type Written = { subject?: string | null; body?: string | null };
 export type Recipient = Written & { jobId: string; leadId: string; name: string; email: string; replyTo?: string | null };
@@ -39,12 +40,12 @@ function getMailer() {
   return transport.mailer;
 }
 
-export async function renderEmail(type: EmailType, name: string, { leave = "", subject: written = "", body = "" }: Written & { leave?: string } = {}) {
+export async function renderEmail(type: EmailType, name: string, { leave = "", subject: written = "", body = "", book }: Written & { leave?: string; book?: string } = {}) {
   // Next.js does not allow a normal import of this module in server code.
   const { renderToStaticMarkup } = await import("react-dom/server");
   const [subject, element, text] =
     type === "WELCOME"
-      ? [welcomeSubject, createElement(WelcomeEmail, { name, leave }), welcomeText(name, leave)]
+      ? [welcomeSubject, createElement(WelcomeEmail, { name, leave, book }), welcomeText(name, leave, book)]
       : type === "REMINDER"
         ? [reminderSubject, createElement(ReminderEmail, { name, leave }), reminderText(name, leave)]
         : [written ?? "", createElement(PersonalEmail, { subject: written ?? "", body: body ?? "", leave }), personalText(body ?? "", leave)];
@@ -54,7 +55,8 @@ export async function renderEmail(type: EmailType, name: string, { leave = "", s
 
 export const sendEmail: SendEmail = async (type, to) => {
   const mailer = getMailer();
-  const leave = unsubscribeUrl(to.leadId);
+  const leave = linkTo("unsubscribe", to.leadId);
+  const book = type === "WELCOME" && (await getBookingSettings()).enabled ? linkTo("book", to.leadId) : undefined;
   await mailer.sendMail({
     from: process.env.EMAIL_FROM ?? "LeadFlow <hello@leadflow.test>",
     to: { name: to.name, address: to.email },
@@ -63,7 +65,7 @@ export const sendEmail: SendEmail = async (type, to) => {
     replyTo: to.replyTo ?? undefined,
     // Mail programs show this as their own "Unsubscribe" button.
     list: { unsubscribe: leave },
-    ...(await renderEmail(type, to.name, { leave, subject: to.subject, body: to.body })),
+    ...(await renderEmail(type, to.name, { leave, book, subject: to.subject, body: to.body })),
   });
 };
 

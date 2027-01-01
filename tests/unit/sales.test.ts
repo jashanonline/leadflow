@@ -16,7 +16,7 @@ import { fillTemplate } from "@/lib/fill-template";
 import { getBoard, listTags } from "@/lib/leads";
 import { prisma } from "@/lib/prisma";
 import { getReport } from "@/lib/reports";
-import { unsubscribeUrl } from "@/lib/unsubscribe";
+import { tokenFor } from "@/lib/links";
 import { addLead, get, logIn, params, person, post } from "./helpers";
 import { setSession } from "./setup";
 
@@ -24,7 +24,7 @@ const patch = (id: string, body: unknown) => change(post(`/api/leads/${id}`, bod
 const read = (id: string) => prisma.lead.findUniqueOrThrow({ where: { id } });
 const history = async (leadId: string) => (await prisma.activity.findMany({ where: { leadId }, orderBy: { createdAt: "asc" } })).map((a) => a.text);
 const makeAdmin = (id: string) => prisma.user.update({ where: { id }, data: { role: "ADMIN" } });
-const token = (id: string) => unsubscribeUrl(id).split("/").at(-1)!;
+const token = (id: string) => tokenFor("unsubscribe", id);
 
 it("keeps every new private address closed without a login", async () => {
   const c = params("x");

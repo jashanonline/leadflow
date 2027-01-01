@@ -28,7 +28,9 @@ beforeEach(async () => {
   work.list.length = 0;
   await prisma.lead.deleteMany();
   await prisma.user.deleteMany();
+  await prisma.automation.deleteMany();
   await prisma.emailTemplate.deleteMany();
+  await prisma.bookingSettings.deleteMany();
   await prisma.rateLimit.deleteMany();
 });
 afterAll(() => prisma.$disconnect());

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DELIVERY_STATUSES, EMAIL_TYPES, LEAD_STATUSES, LOST_REASONS, MAX_IMPORT, MAX_TAGS, PAGE_SIZE, ROLES } from "./constants";
+import { DELIVERY_STATUSES, EMAIL_TYPES, LEAD_STATUSES, LOST_REASONS, MAX_IMPORT, MAX_TAGS, PAGE_SIZE, ROLES, TIME_ZONES } from "./constants";
 
 const digits = (value: string) => value.replace(/\D/g, "");
 
@@ -75,6 +75,58 @@ const subject = z.string("Write a subject.").trim().min(1, "Write a subject.").m
 const text = z.string("Write the email first.").trim().min(1, "Write the email first.").max(5000, "Use 5,000 characters or fewer.");
 export const personalEmailSchema = z.object({ subject, body: text });
 export const templateSchema = z.object({ name: z.string("Give the template a name.").trim().min(1, "Give the template a name.").max(60, "Use 60 characters or fewer."), subject, body: text });
+
+const token = z.string().max(200);
+const startsAt = z.iso.datetime("Choose a time.");
+const timeZone = z.string().max(60).refine((zone) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat("en-US", { timeZone: zone }));
+  } catch {
+    return false;
+  }
+}, "Choose a time zone.");
+export const publicBookingSchema = z.object({ token, startsAt, timeZone });
+export const tokenSchema = z.object({ token });
+export const teamBookingSchema = z.object({ startsAt });
+export const bookingSettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    days: z.array(z.number().int().min(0).max(6)).max(7),
+    fromHour: z.number().int().min(0).max(23),
+    toHour: z.number().int().min(1).max(24),
+    minutes: z.union([z.literal(15), z.literal(30), z.literal(45), z.literal(60)], "Choose a length."),
+    timeZone: z.string().refine((zone) => zone in TIME_ZONES, "Choose a time zone."),
+  })
+  .refine((s) => s.toHour > s.fromHour, { message: "The end must be after the start.", path: ["toHour"] })
+  .refine((s) => !s.enabled || s.days.length > 0, { message: "Choose at least one day.", path: ["days"] });
+export type BookingSettingsInput = z.infer<typeof bookingSettingsSchema>;
+
+export const quoteSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        text: z.string().trim().min(1, "Describe every line.").max(120, "Use 120 characters or fewer for a line."),
+        count: z.number("Enter a quantity.").int("Use whole numbers.").min(1, "The quantity is at least 1.").max(10_000, "This quantity is too large."),
+        price: z.number("Enter a price.").int("Use whole dollars.").min(0, "Enter 0 or more.").max(1_000_000, "This price is too large."),
+      }),
+    )
+    .min(1, "Add at least one line.")
+    .max(20, "Use 20 lines or fewer."),
+  note: z.string().trim().max(1000, "Use 1,000 characters or fewer.").default(""),
+  validUntil: day,
+});
+export type QuoteInput = z.infer<typeof quoteSchema>;
+export const quoteAnswerSchema = z
+  .object({ token, accept: z.boolean(), name: z.string().trim().max(80).default("") })
+  .refine((answer) => !answer.accept || answer.name.length >= 2, { message: "Write your full name to accept.", path: ["name"] });
+
+export const automationSchema = z.object({
+  name: z.string("Give the automation a name.").trim().min(1, "Give the automation a name.").max(60, "Use 60 characters or fewer."),
+  status: z.enum(LEAD_STATUSES, "Choose a status."),
+  delayHours: z.number("Enter the days.").int().min(1, "Wait at least 1 hour.").max(24 * 365, "Use a year or less."),
+  templateId: z.string("Choose a template.").min(1, "Choose a template.").max(40),
+});
+export const automationChangesSchema = z.object({ active: z.boolean() });
 
 export const noteSchema = z.object({
   text: z.string("Write a note first.").trim().min(1, "Write a note first.").max(2000, "Use 2,000 characters or fewer."),

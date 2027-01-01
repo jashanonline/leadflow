@@ -23,6 +23,9 @@ enum EmailType {
   WELCOME
   REMINDER
   PERSONAL // Written by a team member
+  AUTOMATION // Written by a rule of the team
+  BOOKING // Confirmation of a call, and the notice before it
+  QUOTE
 }
 
 enum DeliveryStatus {
@@ -47,6 +50,18 @@ enum LostReason {
   OTHER
 }
 
+enum BookingStatus {
+  BOOKED
+  CANCELLED
+}
+
+enum QuoteStatus {
+  SENT
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
 enum ActivityType {
   CREATED
   NOTE
@@ -55,41 +70,48 @@ enum ActivityType {
   FOLLOW_UP
   EDITED
   EMAIL
+  BOOKING
+  QUOTE
 }
 
 model User {
-  id             String   @id @default(cuid())
-  name           String
-  email          String   @unique
-  passwordHash   String
-  role           Role     @default(MEMBER)
-  sessionVersion Int      @default(0) // Goes up when the password changes, which ends older sessions
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-  leads          Lead[]
+  id                  String    @id @default(cuid())
+  name                String
+  email               String    @unique
+  passwordHash        String
+  role                Role      @default(MEMBER)
+  sessionVersion      Int       @default(0) // Goes up when the password changes, which ends older sessions
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  leads               Lead[]
+  notificationsSeenAt DateTime?
 }
 
 model Lead {
-  id             String      @id @default(cuid())
-  name           String
-  email          String      @unique
-  phone          String
-  phoneDigits    String // The same number without spaces and signs, for searching
-  status         LeadStatus  @default(NEW)
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
-  source         LeadSource  @default(WEBSITE)
-  ownerId        String? // The team member who looks after this lead
-  owner          User?       @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  followUpOn     String? // A calendar day like 2027-01-31, without a time or time zone
-  value          Int? // What the sale is worth, in whole US dollars
-  tags           String      @default("") // Like "|vip|spring sale|", so one tag can be found exactly
-  lostReason     LostReason?
-  utmSource      String? // From the link the visitor came through, like "google"
-  utmCampaign    String?
-  unsubscribedAt DateTime? // No emails after this moment
-  emails         EmailLog[]
-  activities     Activity[]
+  id              String         @id @default(cuid())
+  name            String
+  email           String         @unique
+  phone           String
+  phoneDigits     String // The same number without spaces and signs, for searching
+  status          LeadStatus     @default(NEW)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  source          LeadSource     @default(WEBSITE)
+  ownerId         String? // The team member who looks after this lead
+  owner           User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  followUpOn      String? // A calendar day like 2027-01-31, without a time or time zone
+  value           Int? // What the sale is worth, in whole US dollars
+  tags            String         @default("") // Like "|vip|spring sale|", so one tag can be found exactly
+  lostReason      LostReason?
+  utmSource       String? // From the link the visitor came through, like "google"
+  utmCampaign     String?
+  unsubscribedAt  DateTime? // No emails after this moment
+  statusChangedAt DateTime? // Empty for leads from before the automations existed
+  bookings        Booking[]
+  quotes          Quote[]
+  notifications   Notification[]
+  emails          EmailLog[]
+  activities      Activity[]
 
   @@index([status, createdAt])
   @@index([createdAt])
@@ -134,16 +156,84 @@ model Activity {
 }
 
 model EmailTemplate {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  subject   String
-  body      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String       @id @default(cuid())
+  name        String       @unique
+  subject     String
+  body        String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  automations Automation[]
 }
 
 model RateLimit {
   key     String @id
   count   Int
   resetAt BigInt
+}
+
+/// Sends a template once to every lead that stays in a status for some time
+model Automation {
+  id         String        @id @default(cuid())
+  name       String
+  status     LeadStatus
+  delayHours Int
+  templateId String
+  template   EmailTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  active     Boolean       @default(true)
+  activeFrom DateTime // Leads that reached the status earlier are left alone
+  createdAt  DateTime      @default(now())
+}
+
+model Booking {
+  id        String        @id @default(cuid())
+  leadId    String
+  lead      Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  startsAt  DateTime
+  minutes   Int
+  timeZone  String // Of the person who is called, for the emails
+  status    BookingStatus @default(BOOKED)
+  slotKey   String?       @unique // The start time while the call is booked, so a time can not be given away twice
+  createdAt DateTime      @default(now())
+
+  @@index([leadId])
+  @@index([status, startsAt])
+}
+
+/// One row with the ID "team"
+model BookingSettings {
+  id       String  @id
+  enabled  Boolean
+  days     String // Like "1,2,3,4,5", with 0 for Sunday
+  fromHour Int
+  toHour   Int
+  minutes  Int
+  timeZone String
+}
+
+model Quote {
+  id         String      @id @default(cuid())
+  number     Int         @unique
+  leadId     String
+  lead       Lead        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  items      String // JSON: [{ "text", "count", "price" }]
+  note       String      @default("")
+  total      Int // US dollars
+  validUntil String // A calendar day
+  status     QuoteStatus @default(SENT)
+  author     String
+  answeredBy String? // The name typed by the customer
+  answeredAt DateTime?
+  createdAt  DateTime    @default(now())
+
+  @@index([leadId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }

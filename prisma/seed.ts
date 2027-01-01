@@ -1,5 +1,6 @@
 import "dotenv/config";
 import type { DeliveryStatus, LeadStatus, LostReason } from "../generated/prisma/client";
+import { listSlots } from "../lib/booking";
 import { DAY_MS, STATUS_LABELS, writeTags } from "../lib/constants";
 import { prisma } from "../lib/prisma";
 
@@ -39,6 +40,40 @@ const templates = [
 ];
 const AUTHOR = "Sample Member";
 
+/** Booked calls, quotes, an automation and notifications. */
+async function addSales(now: Date) {
+  const idOf = async (name: string) => (await prisma.lead.findFirstOrThrow({ where: { name }, select: { id: true } })).id;
+  const { slots, settings } = await listSlots(now);
+  for (const [i, name] of ["Hannah Pierce", "Omar Haddad", "Priya Nair", "Chloe Bennett"].entries()) {
+    const startsAt = slots[3 + i * 9];
+    if (!startsAt) break;
+    await prisma.booking.create({ data: { leadId: await idOf(name), startsAt: new Date(startsAt), minutes: settings.minutes, timeZone: settings.timeZone, slotKey: startsAt } });
+  }
+  const day = (days: number) => new Date(now.getTime() + days * DAY_MS).toISOString().slice(0, 10);
+  const quotes = [
+    { name: "Sofia Reyes", text: "Team plan, 12 months", count: 12, price: 200, status: "ACCEPTED" },
+    { name: "Mateo Alvarez", text: "Team plan, 10 months", count: 10, price: 200, status: "DECLINED" },
+    { name: "Lucas Moreau", text: "Team plan, 12 months", count: 12, price: 300, status: "SENT" },
+  ] as const;
+  for (const [i, { name, text, count, price, status }] of quotes.entries()) {
+    const answered = status !== "SENT";
+    await prisma.quote.create({
+      data: {
+        number: 1001 + i, leadId: await idOf(name), items: JSON.stringify([{ text, count, price }]), total: count * price, validUntil: day(10), author: AUTHOR, status,
+        createdAt: new Date(now.getTime() - (3 - i) * DAY_MS), answeredBy: answered ? name : null, answeredAt: answered ? new Date(now.getTime() - DAY_MS) : null,
+      },
+    });
+  }
+  const template = await prisma.emailTemplate.findFirstOrThrow({ where: { name: "Could not reach you" } });
+  await prisma.automation.create({ data: { name: "Ask again after 3 days", status: "CONTACTED", delayHours: 72, templateId: template.id, activeFrom: now } });
+  await prisma.notification.createMany({
+    data: [
+      { leadId: await idOf("Hannah Pierce"), text: "Hannah Pierce booked a call", createdAt: new Date(now.getTime() - HOUR) },
+      { leadId: await idOf("Sofia Reyes"), text: "Sofia Reyes accepted quote 1001 over $2,400", createdAt: new Date(now.getTime() - DAY_MS) },
+    ],
+  });
+}
+
 async function main() {
   const now = Date.now();
   let added = 0;
@@ -54,7 +89,7 @@ async function main() {
     const day = followUps[name];
     await prisma.lead.create({
       data: {
-        name, email, status, createdAt, updatedAt,
+        name, email, status, createdAt, updatedAt, statusChangedAt: updatedAt,
         value: values[name], tags: writeTags(tags[name] ?? []), lostReason: reasons[name],
         utmSource: links[i % links.length]?.[0], utmCampaign: links[i % links.length]?.[1],
         followUpOn: day === undefined ? null : new Date(now + day * DAY_MS).toISOString().slice(0, 10),
@@ -90,7 +125,10 @@ async function main() {
     added += 1;
   }
   // Only in a new database, so a template that the team deleted does not come back.
-  if (added === people.length && !(await prisma.emailTemplate.count())) await prisma.emailTemplate.createMany({ data: templates });
+  if (added === people.length && !(await prisma.emailTemplate.count())) {
+    await prisma.emailTemplate.createMany({ data: templates });
+    await addSales(new Date(now));
+  }
   console.log(added ? `Added ${added} made-up leads.` : "The made-up leads are already there. Nothing was changed.");
 }
 

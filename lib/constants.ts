@@ -9,13 +9,16 @@ export const STATUS_LABELS: Record<LeadStatus, string> = {
   LOST: "Lost",
 };
 
-export const EMAIL_TYPES = ["WELCOME", "REMINDER", "PERSONAL"] as const;
+export const EMAIL_TYPES = ["WELCOME", "REMINDER", "PERSONAL", "AUTOMATION", "BOOKING", "QUOTE"] as const;
 export type EmailType = (typeof EMAIL_TYPES)[number];
 
 export const EMAIL_TYPE_LABELS: Record<EmailType, string> = {
   WELCOME: "Welcome",
   REMINDER: "Reminder",
   PERSONAL: "Personal",
+  AUTOMATION: "Automation",
+  BOOKING: "Call",
+  QUOTE: "Quote",
 };
 
 export const DELIVERY_STATUSES = ["PENDING", "PROCESSING", "SENT", "FAILED", "SKIPPED"] as const;
@@ -33,7 +36,23 @@ export const ROLES = ["ADMIN", "MEMBER"] as const;
 export type Role = (typeof ROLES)[number];
 export const ROLE_LABELS: Record<Role, string> = { ADMIN: "Admin", MEMBER: "Member" };
 
-export type ActivityType = "CREATED" | "NOTE" | "STATUS" | "OWNER" | "FOLLOW_UP" | "EDITED" | "EMAIL";
+export type ActivityType = "CREATED" | "NOTE" | "STATUS" | "OWNER" | "FOLLOW_UP" | "EDITED" | "EMAIL" | "BOOKING" | "QUOTE";
+
+export const QUOTE_STATUSES = ["SENT", "ACCEPTED", "DECLINED", "WITHDRAWN"] as const;
+export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
+
+export const TIME_ZONES: Record<string, string> = {
+  "America/New_York": "New York, Toronto",
+  "America/Chicago": "Chicago, Winnipeg",
+  "America/Denver": "Denver, Calgary",
+  "America/Los_Angeles": "Los Angeles, Vancouver",
+  "America/Halifax": "Halifax",
+  "Europe/London": "London",
+  "Europe/Berlin": "Berlin, Paris",
+  "Asia/Dubai": "Dubai",
+  "Asia/Kolkata": "India",
+  "Australia/Sydney": "Sydney",
+};
 
 export const LOST_REASONS = ["PRICE", "NO_REPLY", "COMPETITOR", "NOT_A_FIT", "OTHER"] as const;
 export type LostReason = (typeof LOST_REASONS)[number];

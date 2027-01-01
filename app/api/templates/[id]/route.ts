@@ -1,5 +1,5 @@
 import { fail, ok, readBody, teamOnly } from "@/lib/api";
-import { DuplicateTemplateError, removeTemplate, updateTemplate } from "@/lib/templates";
+import { DuplicateTemplateError, removeTemplate, TemplateInUseError, updateTemplate } from "@/lib/templates";
 import { templateSchema } from "@/lib/validation";
 
 type Context = { params: Promise<{ id: string }> };
@@ -16,4 +16,11 @@ export const PATCH = teamOnly<Context>(async (request, { params }) => {
   }
 });
 
-export const DELETE = teamOnly<Context>(async (_request, { params }) => ((await removeTemplate((await params).id)) ? ok({ deleted: true }) : gone()));
+export const DELETE = teamOnly<Context>(async (_request, { params }) => {
+  try {
+    return (await removeTemplate((await params).id)) ? ok({ deleted: true }) : gone();
+  } catch (error) {
+    if (error instanceof TemplateInUseError) return fail(409, "An automation uses this template. Remove the automation first.");
+    throw error;
+  }
+});
