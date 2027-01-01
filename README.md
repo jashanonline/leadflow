@@ -47,8 +47,14 @@ Stop everything with Ctrl+C.
    - **Lead details:** owner, follow-up date, notes, and a history of who changed what and when.
    - **Follow up today:** the overview lists everyone the team should contact today, and the overdue ones.
    - **Add, edit, export, delete:** add a lead by hand, correct the contact details, download the filtered list as CSV for Excel or Google Sheets, or delete a lead (admins only).
+   - **Value, tags and lost reason:** give a lead an amount in dollars and up to 8 tags, and say why a lost one was lost. The pipeline adds up the amounts of each column.
+   - **Write email:** send an email from the lead, with saved templates that fill in the names. Answers go to the address of the team member who wrote it.
+   - **Reports:** sales, open value, win rate and waiting time, by source, campaign and owner, for 30 days, 90 days, a year or all time.
+   - **Import:** add up to 500 leads at a time from a CSV file. Known email addresses are skipped, and wrong lines are listed with the reason.
+   - **Many at once:** select leads in the list to change their status or owner, add a tag, or delete them (admins only).
    - **Team and My Account:** admins add and remove team members and set their role. Everyone can change their own password.
-5. **Automatic emails.** The welcome email goes out right after signup. A reminder follows 24 hours later, but only if the lead is still New.
+5. **Automatic emails.** The welcome email goes out right after signup. A reminder follows 24 hours later, but only if the lead is still New. Every email has an unsubscribe link, and nobody who used it gets another email.
+6. **Campaign links.** Link to the page with `?utm_source=google&utm_campaign=spring`, and the lead and the reports show where the person came from.
 
 ### Technology
 
@@ -162,6 +168,14 @@ erDiagram
     User |o--o{ Lead : "owns"
     Lead ||--o{ Activity : "has"
     Lead ||--o{ EmailLog : "has"
+    EmailTemplate {
+        string id PK
+        string name UK
+        string subject
+        string body
+        datetime createdAt
+        datetime updatedAt
+    }
     Lead {
         string id PK
         string name
@@ -169,7 +183,13 @@ erDiagram
         string phone
         string phoneDigits "for searching"
         enum status "NEW, CONTACTED, PURCHASED, LOST"
-        enum source "WEBSITE, MANUAL"
+        enum source "WEBSITE, MANUAL, IMPORT"
+        int value "US dollars, optional"
+        string tags "like |vip|spring sale|"
+        enum lostReason "PRICE, NO_REPLY, COMPETITOR, NOT_A_FIT, OTHER"
+        string utmSource "optional"
+        string utmCampaign "optional"
+        datetime unsubscribedAt "optional"
         string ownerId FK "optional"
         string followUpOn "a day, optional"
         datetime createdAt
@@ -178,7 +198,11 @@ erDiagram
     EmailLog {
         string id PK
         string leadId FK
-        enum emailType "WELCOME, REMINDER"
+        enum emailType "WELCOME, REMINDER, PERSONAL"
+        string slot "empty for automatic emails"
+        string subject "personal emails only"
+        string body "personal emails only"
+        string replyTo "personal emails only"
         enum deliveryStatus "PENDING, PROCESSING, SENT, FAILED, SKIPPED"
         datetime scheduledAt
         datetime nextAttemptAt
@@ -191,7 +215,7 @@ erDiagram
     Activity {
         string id PK
         string leadId FK
-        enum type "CREATED, NOTE, STATUS, OWNER, FOLLOW_UP, EDITED"
+        enum type "CREATED, NOTE, STATUS, OWNER, FOLLOW_UP, EDITED, EMAIL"
         string text
         string author
         datetime createdAt
@@ -213,7 +237,7 @@ erDiagram
     }
 ```
 
-- One lead has at most one email of each type. The database enforces this with a unique rule on `leadId` and `emailType`.
+- One lead has at most one welcome email and one reminder, and any number of personal emails. The database enforces this with a unique rule on `leadId`, `emailType` and `slot`.
 - Deleting a lead deletes its email records and its history.
 - `Activity` is the history. It keeps the author's name as text, so it stays complete when an account is removed.
 - Removing a team member keeps their leads, without an owner.
@@ -228,14 +252,21 @@ Answers are JSON. Private addresses need the login cookie and answer `401` witho
 
 | Method and address | Access | Purpose |
 | --- | --- | --- |
-| `POST /api/leads` | public | Sign up: `{ "name", "email", "phone" }` |
-| `GET /api/leads` | team | List. Options: `q`, `status`, `owner` (`me`, `none` or an ID), `sort` (`newest`, `oldest`), `page`, `pageSize` |
+| `POST /api/leads` | public | Sign up: `{ "name", "email", "phone" }`, and optional `utmSource`, `utmCampaign` |
+| `POST /api/unsubscribe` | public | Stop all emails: `{ "token" }` from the link in an email |
+| `GET /api/leads` | team | List. Options: `q`, `status`, `owner` (`me`, `none` or an ID), `tag`, `sort` (`newest`, `oldest`), `page`, `pageSize` |
 | `POST /api/leads/manual` | team | Add a lead: the signup fields and `sendEmails` (`true` or `false`) |
-| `GET /api/leads/export` | team | CSV file. Options: `q`, `status`, `owner` |
+| `GET /api/leads/export` | team | CSV file. Options: `q`, `status`, `owner`, `tag` |
+| `POST /api/leads/import` | team | Add up to 500 leads: `{ "rows": [{ "name", "email", "phone", "value", "tags" }] }` |
+| `PATCH /api/leads/bulk` | team | Up to 100 leads: `ids`, and any of `status`, `ownerId`, `addTag` |
+| `DELETE /api/leads/bulk` | admin | Delete up to 100 leads: `ids` |
 | `GET /api/leads/:id` | team | One lead with its emails and history |
-| `PATCH /api/leads/:id` | team | Change any of `status`, `ownerId`, `followUpOn`, `name`, `email`, `phone` |
+| `PATCH /api/leads/:id` | team | Change any of `status`, `ownerId`, `followUpOn`, `value`, `tags`, `lostReason`, `name`, `email`, `phone` |
 | `DELETE /api/leads/:id` | admin | Delete the lead |
 | `POST /api/leads/:id/notes` | team | Add a note: `{ "text" }` |
+| `POST /api/leads/:id/emails` | team | Send an email: `{ "subject", "body" }` |
+| `GET /api/templates`, `POST /api/templates` | team | List templates, or add one: `name`, `subject`, `body` |
+| `PATCH /api/templates/:id`, `DELETE /api/templates/:id` | team | Change or delete a template |
 | `GET /api/team`, `POST /api/team` | admin | List accounts, or add one: `name`, `email`, `role`, `password` |
 | `PATCH /api/team/:id`, `DELETE /api/team/:id` | admin | Change `role` or `password`, or remove the account |
 | `POST /api/account/password` | team | Change your own password: `current`, `password` |
@@ -266,6 +297,7 @@ Also in place:
 - The same message for an unknown email and a wrong password.
 - At most 10 login tries for each email address and 50 for each network address in 15 minutes, and a limit on signups.
 - Only admins can delete leads and manage accounts. The server checks this, not only the page. Admins can not remove or demote themselves.
+- Unsubscribe links are signed with `NEXTAUTH_SECRET`, so nobody can unsubscribe other people. Changing the secret makes older links stop working.
 - The CSV export marks text that a spreadsheet would run as a formula.
 - Requests that change data are accepted only from the app's own address.
 - All database access goes through Prisma, with values kept apart from the SQL.
@@ -297,7 +329,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-- `npm run test` uses its own empty database and a simulated clock. It covers signup, search, status changes, figures, login limits, and the reminder before and after 24 hours, including failures and restarts.
+- `npm run test` uses its own empty database and a simulated clock. It covers signup, search, status changes, figures, login limits, imports, reports, templates, unsubscribing, and the reminder before and after 24 hours, including failures and restarts.
 - `npm run test:e2e` starts the built app on port 3100 with its own database and Mailpit, so your own data is not touched. Stop `npm run start` before you run it, because it builds the app again.
 
 ## Problems we met
@@ -335,4 +367,7 @@ npm run test:e2e
 - There is no "forgot password" email. An admin sets a new password on the Team page.
 - On phones and tablets, use the status menu on a card. Dragging needs a mouse.
 - When two people edit the same field of a lead at the same time, the later save wins. Both changes are in the history.
+- Amounts are whole US dollars. There is one amount for each lead.
+- The reports are about leads that arrived in the chosen period, not about sales closed in it. "Time to first change" measures until the status changes for the first time.
+- Everyone on the team can change the templates.
 - The chart groups signups by days in UTC.
