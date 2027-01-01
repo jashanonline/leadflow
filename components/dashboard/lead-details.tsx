@@ -4,10 +4,13 @@ import { LoaderCircle, Mail, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { CallSection } from "@/components/dashboard/call-section";
 import { Confirm } from "@/components/dashboard/confirm";
 import { EmailDialog } from "@/components/dashboard/email-dialog";
 import { LeadForm } from "@/components/dashboard/lead-form";
 import { LocalTime } from "@/components/dashboard/local-time";
+import { QuoteSection } from "@/components/dashboard/quote-section";
+import { ScoreLabel } from "@/components/dashboard/score";
 import { StatusSelect } from "@/components/dashboard/status-select";
 import { useSend } from "@/components/dashboard/use-send";
 import { TagEditor, ValueInput } from "@/components/dashboard/value-and-tags";
@@ -18,13 +21,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { EMAIL_TYPE_LABELS, LOST_LABELS, SOURCE_LABELS, type ActivityType, type DeliveryStatus, type EmailType, type LeadSource, type LeadStatus, type LostReason } from "@/lib/constants";
+import { EMAIL_TYPE_LABELS, LOST_LABELS, SOURCE_LABELS, type ActivityType, type DeliveryStatus, type EmailType, type LeadSource, type LeadStatus, type LostReason, type QuoteStatus } from "@/lib/constants";
+import type { Score } from "@/lib/score";
 import type { Owner } from "@/lib/team";
 
 type Details = {
   id: string; name: string; email: string; phone: string; status: LeadStatus; createdAt: string; updatedAt: string;
   value: number | null; tags: string; lostReason: LostReason | null; utmSource: string | null; utmCampaign: string | null; unsubscribedAt: string | null;
-  source: LeadSource; owner: Owner | null; followUpOn: string | null;
+  source: LeadSource; owner: Owner | null; followUpOn: string | null; score: Score | null;
+  bookings: { id: string; startsAt: string; minutes: number; status: "BOOKED" | "CANCELLED" }[];
+  quotes: { id: string; number: number; total: number; status: QuoteStatus; validUntil: string }[];
   activities: { id: string; type: ActivityType; text: string; author: string; createdAt: string }[];
   emails: { id: string; emailType: EmailType; deliveryStatus: DeliveryStatus; scheduledAt: string; sentAt: string | null; errorMessage: string | null; subject: string | null; body: string | null }[];
 };
@@ -123,6 +129,12 @@ function Content({ id, owners, isAdmin, userName, onClose }: Props & { id: strin
                   </dd>
                 </>
               )}
+              {lead.score && (
+                <>
+                  <dt className="self-start">Score</dt>
+                  <dd><ScoreLabel score={lead.score} /><span className="block text-muted-foreground">{lead.score.reasons.join(", ")}</span></dd>
+                </>
+              )}
               <dt><label htmlFor="lead-value">Value</label></dt>
               <dd><ValueInput key={lead.value} value={lead.value} disabled={sending} save={(value) => save({ value }, value === null ? "The value is removed." : "The value is saved.")} /></dd>
               <dt>Owner</dt>
@@ -163,6 +175,9 @@ function Content({ id, owners, isAdmin, userName, onClose }: Props & { id: strin
               {isAdmin && <Button variant="ghost" size="sm" className="text-red-700 hover:bg-red-50 hover:text-red-800" onClick={() => setDialog("delete")}><Trash2 aria-hidden="true" /> Delete lead</Button>}
             </div>
           </div>
+
+          <CallSection<Details> lead={lead} onSaved={setLead} />
+          <QuoteSection<Details> lead={lead} onSaved={setLead} />
 
           <section>
             <h3 className="mb-3 text-base font-semibold">Notes and history</h3>

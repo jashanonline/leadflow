@@ -4,13 +4,15 @@ import { Menu, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { DashboardNav } from "@/components/dashboard/nav";
+import { NotificationBell } from "@/components/dashboard/notification-bell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import type { Notifications } from "@/lib/notifications";
 
-const TITLES: Record<string, string> = { "/dashboard": "Overview", "/dashboard/pipeline": "Pipeline", "/dashboard/leads": "All Leads", "/dashboard/reports": "Reports", "/dashboard/templates": "Templates", "/dashboard/team": "Team", "/dashboard/account": "My Account", "/dashboard/emails": "Email Activity" };
+const TITLES: Record<string, string> = { "/dashboard": "Overview", "/dashboard/pipeline": "Pipeline", "/dashboard/leads": "All Leads", "/dashboard/calendar": "Calendar", "/dashboard/quotes": "Quotes", "/dashboard/automations": "Automations", "/dashboard/reports": "Reports", "/dashboard/templates": "Templates", "/dashboard/team": "Team", "/dashboard/account": "My Account", "/dashboard/emails": "Email Activity" };
 
-export function Topbar({ name, isAdmin }: { name: string; isAdmin: boolean }) {
+export function Topbar({ name, isAdmin, notifications }: { name: string; isAdmin: boolean; notifications: Notifications }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -45,6 +47,7 @@ export function Topbar({ name, isAdmin }: { name: string; isAdmin: boolean }) {
           <Input type="search" name="q" aria-label="Search leads" placeholder="Search leads" maxLength={100} className="pl-9" />
         </form>
       )}
+      <NotificationBell {...notifications} />
       <div className="flex items-center gap-2.5 text-sm font-medium">
         <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-violet text-xs font-semibold text-white">{initials}</span>
         <span className="max-w-40 truncate max-sm:sr-only">{name}</span>

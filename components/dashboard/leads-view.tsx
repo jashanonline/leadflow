@@ -10,6 +10,7 @@ import { LeadDetails } from "@/components/dashboard/lead-details";
 import { LeadForm } from "@/components/dashboard/lead-form";
 import { Filter, Pages, SearchBox } from "@/components/dashboard/list-controls";
 import { LocalTime } from "@/components/dashboard/local-time";
+import { ScoreLabel } from "@/components/dashboard/score";
 import { StatusSelect } from "@/components/dashboard/status-select";
 import { useQuery } from "@/components/dashboard/use-query";
 import { Tags } from "@/components/dashboard/value-and-tags";
@@ -74,6 +75,7 @@ export function LeadsView({ leads, query, owners, isAdmin, userName, tags, openI
                   <TableHead>Lead Name</TableHead>
                   <TableHead>Phone</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead className="hidden lg:table-cell">Score</TableHead>
                   <TableHead className="hidden text-right lg:table-cell">Value</TableHead>
                   <TableHead className="hidden xl:table-cell">Owner</TableHead>
                   <TableHead aria-sort={oldest ? "ascending" : "descending"}>
@@ -97,6 +99,7 @@ export function LeadsView({ leads, query, owners, isAdmin, userName, tags, openI
                       <FollowUpDay lead={lead} className="flex" />
                     </TableCell>
                     <TableCell><StatusSelect lead={lead} /></TableCell>
+                    <TableCell className="hidden lg:table-cell"><ScoreLabel score={lead.score} /></TableCell>
                     <TableCell className="hidden text-right tabular-nums lg:table-cell">{lead.value === null ? <span className="text-muted-foreground">Not set</span> : money(lead.value)}</TableCell>
                     <TableCell className="hidden max-w-36 truncate xl:table-cell">{lead.owner?.name ?? <span className="text-muted-foreground">No owner</span>}</TableCell>
                     <TableCell><LocalTime value={lead.createdAt} format="day" /></TableCell>
@@ -120,7 +123,7 @@ export function LeadsView({ leads, query, owners, isAdmin, userName, tags, openI
                     <StatusSelect lead={lead} />
                     <span className="text-muted-foreground">Signed up <LocalTime value={lead.createdAt} format="day" /></span>
                   </div>
-                  {lead.value !== null && <p className="text-sm font-medium">{money(lead.value)}</p>}
+                  {(lead.score || lead.value !== null) && <p className="flex justify-between text-sm font-medium"><ScoreLabel score={lead.score} />{lead.value !== null && money(lead.value)}</p>}
                   <FollowUpDay lead={lead} />
                   <Tags saved={lead.tags} />
                 </li>

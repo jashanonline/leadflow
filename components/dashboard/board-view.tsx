@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { FollowUpDay } from "@/components/dashboard/follow-up";
 import { LeadDetails } from "@/components/dashboard/lead-details";
 import { Filter, SearchBox } from "@/components/dashboard/list-controls";
+import { ScoreLabel } from "@/components/dashboard/score";
 import { StatusSelect } from "@/components/dashboard/status-select";
 import { Tags } from "@/components/dashboard/value-and-tags";
 import { useQuery } from "@/components/dashboard/use-query";
@@ -94,7 +95,7 @@ export function BoardView({ board, owners, isAdmin, userName, query }: Props) {
                     <p className="flex justify-between gap-2 text-muted-foreground"><span className="truncate">{lead.phone}</span>{lead.value !== null && <span className="font-medium text-foreground">{money(lead.value)}</span>}</p>
                   </div>
                   <Tags saved={lead.tags} />
-                  <FollowUpDay lead={lead} />
+                  {(lead.score || lead.followUpOn) && <div className="flex flex-wrap justify-between gap-2 empty:hidden"><ScoreLabel score={lead.score} /><FollowUpDay lead={lead} /></div>}
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <StatusSelect lead={lead} />
                     <span className="max-w-full truncate text-muted-foreground">{lead.owner?.name ?? "No owner"}</span>

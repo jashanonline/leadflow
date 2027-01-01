@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, LoaderCircle } from "lucide-react";
+import { CalendarPlus, CircleCheck, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Field } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,7 @@ export function SignupForm() {
   const [problem, setProblem] = useState("");
   const [sending, setSending] = useState(false);
   const [name, setName] = useState("");
+  const [booking, setBooking] = useState<string | null>(null);
 
   useEffect(() => {
     if (name) done.current?.focus();
@@ -46,8 +47,11 @@ export function SignupForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...parsed.data, ...campaign() }),
       });
-      if (response.ok) return setName(parsed.data.name.split(/\s+/)[0]);
       const body = await response.json().catch(() => null);
+      if (response.ok) {
+        setBooking(body?.booking ?? null);
+        return setName(parsed.data.name.split(/\s+/)[0]);
+      }
       if (body?.fields) showErrors(body.fields);
       else setProblem(body?.error ?? "Something went wrong. Please try again.");
     } catch {
@@ -65,6 +69,7 @@ export function SignupForm() {
           You are on the list, {name}
         </h2>
         <p className="text-muted-foreground">Your welcome email is on its way. In this demo it goes to a local test inbox, not to a real address.</p>
+        {booking && <Button asChild><a href={`/book/${booking}`}><CalendarPlus aria-hidden="true" /> Choose a time for your call</a></Button>}
         <Button variant="outline" onClick={() => setName("")}>
           Sign up someone else
         </Button>

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, test as base, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 
-const INBOX = "http://127.0.0.1:8126/api/v1";
+const INBOX = `http://127.0.0.1:${process.env.E2E_INBOX_PORT}/api/v1`;
 const PASSWORD = process.env.E2E_PASSWORD!;
 
 /** Every test also fails on an error in the browser console. */
@@ -41,7 +41,7 @@ const subjects = async (email: string): Promise<string[]> => {
 };
 /** Moves a signup into the past, so that 24 hours are over. */
 function age(email: string, hours: number) {
-  const db = new Database(".tmp/e2e/e2e.db");
+  const db = new Database(`${process.env.E2E_FOLDER}/e2e.db`);
   const lead = db.prepare('SELECT id, createdAt FROM "Lead" WHERE email = ?').get(email) as { id: string; createdAt: string };
   const past = (from: string, h: number) => new Date(new Date(from).getTime() + h * 3_600_000).toISOString().replace("Z", "+00:00");
   db.prepare('UPDATE "Lead" SET createdAt = ? WHERE id = ?').run(past(lead.createdAt, -hours), lead.id);
@@ -50,7 +50,7 @@ function age(email: string, hours: number) {
 }
 const runWorkerOnce = () =>
   execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "workers/email-worker.ts", "--once"], {
-    env: { ...process.env, SMTP_HOST: "127.0.0.1", SMTP_PORT: "1126", REMINDER_TEST_MODE: "false" },
+    env: { ...process.env, SMTP_HOST: "127.0.0.1", SMTP_PORT: process.env.E2E_SMTP_PORT, REMINDER_TEST_MODE: "false" },
   });
 
 // The inbox keeps its emails between runs, so start with an empty one.
@@ -406,6 +406,103 @@ test("templates: add, edit and delete", async ({ page }) => {
   await expect(page.getByText("See you next week.")).toBeHidden();
 });
 
+test("engage: a signup books a call, moves it, and the team sees it", async ({ page }) => {
+  await signUp(page, "Bella Call", "bella@example.test");
+  await page.getByRole("link", { name: "Choose a time for your call" }).click();
+  await expect(page.getByRole("heading", { name: "Book a call with LeadFlow" })).toBeVisible();
+  const pick = async (n: number) => {
+    await page.getByRole("group", { name: "Time" }).getByRole("button").nth(n).click();
+    await page.getByRole("button", { name: /^Book / }).click();
+    await expect(page.getByText("Your call is booked.")).toBeVisible();
+  };
+  await page.getByRole("group", { name: "Day" }).getByRole("button").nth(1).click();
+  await pick(0);
+  await page.getByRole("button", { name: "Choose another time" }).click();
+  await page.getByRole("group", { name: "Day" }).getByRole("button").nth(2).click();
+  await pick(1);
+  await expect.poll(() => subjects("bella@example.test")).toContain("Your call is booked");
+
+  await logIn(page);
+  await page.getByRole("button", { name: /^Notifications, \d+ new/ }).click();
+  await page.getByRole("link", { name: /^Bella Call moved the call to/ }).click();
+  const panel = page.getByRole("dialog", { name: "Bella Call" });
+  await expect(panel.getByText(/Booked a call \(\+35\)/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Notifications", exact: true, includeHidden: true })).toBeAttached();
+  await panel.getByRole("button", { name: "Cancel call" }).click();
+  await page.getByRole("button", { name: "Cancel the call" }).click();
+  await expect(panel.getByText("No call is booked.")).toBeVisible();
+  await panel.getByRole("button", { name: "Book a call" }).click();
+  await page.getByRole("group", { name: "Time" }).getByRole("button").first().click();
+  await page.getByRole("button", { name: "Book call" }).click();
+  await expect(panel.getByRole("button", { name: "Move call" })).toBeVisible();
+});
+
+test("engage: a quote is sent, accepted online, and the lead becomes Purchased", async ({ page }) => {
+  await signUp(page, "Quinn Offer", "quinn@example.test");
+  await expect(page.getByText("You are on the list, Quinn")).toBeVisible();
+  await logIn(page);
+  await page.goto("/dashboard/leads?q=quinn");
+  await page.getByRole("button", { name: "View details of Quinn Offer" }).first().click();
+  const panel = page.getByRole("dialog", { name: "Quinn Offer" });
+  await panel.getByRole("button", { name: "New quote" }).click();
+  const form = page.getByRole("form", { name: "New quote" });
+  await form.getByRole("button", { name: "Send quote" }).click();
+  await expect(form.getByRole("alert")).toBeVisible();
+  await form.getByLabel("Description").fill("Team plan");
+  await form.getByLabel("Quantity").fill("3");
+  await form.getByLabel("Price in dollars").fill("400");
+  await form.getByRole("button", { name: "Add line" }).click();
+  await form.getByRole("group", { name: "Line 2" }).getByLabel("Description").fill("Setup");
+  await form.getByRole("group", { name: "Line 2" }).getByLabel("Price in dollars").fill("150");
+  await expect(form.getByText("Total $1,350")).toBeVisible();
+  await form.getByRole("button", { name: "Send quote" }).click();
+  await expect(panel.getByText("$1,350", { exact: true })).toBeVisible();
+
+  await expect.poll(async () => (await subjects("quinn@example.test")).some((s) => s.startsWith("Your quote"))).toBe(true);
+  const found = await (await fetch(`${INBOX}/search?query=${encodeURIComponent('to:"quinn@example.test" subject:"Your quote"')}`)).json();
+  const { Text } = await (await fetch(`${INBOX}/message/${found.messages[0].ID}`)).json();
+  await page.goto(/(http\S+\/quote\/\S+)/.exec(Text)![1]);
+  await page.getByRole("button", { name: "Accept for $1,350" }).click();
+  await expect(page.getByText("Write your full name to accept.")).toBeVisible();
+  await page.getByLabel("Your full name").fill("Quinn Offer");
+  await page.getByRole("button", { name: "Accept for $1,350" }).click();
+  await expect(page.getByText(/^Accepted by Quinn Offer/)).toBeVisible();
+
+  await page.goto("/dashboard/quotes");
+  await expect(page.getByRole("listitem").filter({ hasText: "Quinn Offer" })).toContainText("Accepted");
+  await page.goto("/dashboard/leads?q=quinn");
+  await expect(page.getByRole("table").getByLabel("Status of Quinn Offer")).toHaveText("Purchased");
+});
+
+test("engage: an automation is added, switched off and deleted, and booking hours are saved", async ({ page }) => {
+  await logIn(page);
+  await page.getByRole("link", { name: "Automations" }).click();
+  await page.getByRole("button", { name: "New automation" }).click();
+  const form = page.getByRole("form", { name: "New automation" });
+  await form.getByRole("button", { name: "Switch on" }).click();
+  await expect(form.getByText("Give the automation a name.")).toBeVisible();
+  await form.getByLabel("Name").fill("Send prices");
+  await form.getByLabel("Send this template").click();
+  await page.getByRole("option", { name: "Price list" }).click();
+  await form.getByRole("button", { name: "Switch on" }).click();
+  const toggle = page.getByRole("switch", { name: "Send prices is on" });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByRole("button", { name: "Delete Send prices" }).click();
+  await page.getByRole("button", { name: "Delete automation" }).click();
+  await expect(toggle).toBeHidden();
+
+  await page.getByRole("link", { name: "Calendar" }).click();
+  await page.getByRole("button", { name: "Booking hours" }).click();
+  const hours = page.getByRole("form", { name: "Booking hours" });
+  await hours.getByLabel("Sat").check();
+  await hours.getByRole("button", { name: "Save hours" }).click();
+  await expect(page.getByText("The booking hours are saved.")).toBeVisible();
+  await page.getByRole("link", { name: "Next week" }).click();
+  await expect(page.getByRole("link", { name: "This week" })).toBeVisible();
+});
+
 for (const [name, width] of [["phone", 375], ["tablet", 820], ["desktop", 1440]] as const) {
   test(`layout on a ${name}: nothing is wider than the screen`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
@@ -418,8 +515,10 @@ for (const [name, width] of [["phone", 375], ["tablet", 820], ["desktop", 1440]]
     await check("/login");
     await check("/no-such-page");
     await check("/unsubscribe/wrong");
+    await check("/book/wrong");
+    await check("/quote/wrong");
     await logIn(page);
-    for (const path of ["/dashboard", "/dashboard/pipeline", "/dashboard/leads", "/dashboard/reports", "/dashboard/emails", "/dashboard/templates", "/dashboard/team", "/dashboard/account"]) await check(path);
+    for (const path of ["/dashboard", "/dashboard/pipeline", "/dashboard/leads", "/dashboard/calendar", "/dashboard/quotes", "/dashboard/automations", "/dashboard/reports", "/dashboard/emails", "/dashboard/templates", "/dashboard/team", "/dashboard/account"]) await check(path);
   });
 }
 

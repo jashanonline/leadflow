@@ -1,4 +1,4 @@
-import { BellRing, CalendarClock, ChartColumn, Check, Columns3, FileSpreadsheet, GripVertical, ListChecks, Mail, MessageSquareText, PenLine, UserPlus } from "lucide-react";
+import { BellRing, CalendarClock, CalendarDays, ChartColumn, Check, Columns3, FileSpreadsheet, Flame, GripVertical, ListChecks, Mail, MessageSquareText, PenLine, ReceiptText, UserPlus, Workflow } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { LEAD_STATUSES } from "@/lib/constants";
 
@@ -118,6 +118,39 @@ const features = [
       <Visual>
         <Row><Check className="size-4 text-success" /> 48 leads added</Row>
         <Row>2 skipped <span className="ml-auto text-muted-foreground">Already there</span></Row>
+      </Visual>
+    ),
+  },
+  {
+    icon: CalendarDays,
+    title: "Let leads book a call",
+    text: "People choose a free time right after signing up. Both sides see it in their own time zone, and a reminder goes out 1 hour before.",
+    visual: (
+      <Visual>
+        <Row>Tuesday <span className="ml-auto font-semibold">10:30 AM</span></Row>
+        <Row><Check className="size-4 text-success" /> Call booked</Row>
+      </Visual>
+    ),
+  },
+  {
+    icon: ReceiptText,
+    title: "Send quotes they can accept",
+    text: "Write a quote in the lead and send the link. When the customer accepts, the lead moves to Purchased by itself.",
+    visual: (
+      <Visual>
+        <Row>Quote 1042 <span className="ml-auto font-semibold">$2,400</span></Row>
+        <Row><Check className="size-4 text-success" /> Accepted</Row>
+      </Visual>
+    ),
+  },
+  {
+    icon: Workflow,
+    title: "Set up your own follow-ups",
+    text: "Choose a status, a number of days and a template. The email goes out by itself, and a score shows who to call first.",
+    visual: (
+      <Visual>
+        <Row>Contacted for 3 days <span className="ml-auto text-muted-foreground">Send email</span></Row>
+        <Row>Hannah Pierce <span className="ml-auto inline-flex items-center gap-1 font-medium text-red-700"><Flame className="size-4" /> Hot</span></Row>
       </Visual>
     ),
   },
