@@ -31,8 +31,8 @@ export const POST = safely(async (request) => {
   return ok({ message: "You are on the list." }, 201);
 });
 
-/** Private: list, search (q), filter (status), sort and page. */
-export const GET = teamOnly(async (request) => {
+/** Private: list, search (q), filter (status, owner), sort and page. */
+export const GET = teamOnly(async (request, _context, user) => {
   const query = leadQuerySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
-  return ok(await listLeads(query));
+  return ok(await listLeads(query, user.id));
 });

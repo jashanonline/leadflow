@@ -45,7 +45,7 @@ async function main() {
   await prisma.user.upsert({
     where: { email },
     create: { name, email, passwordHash, role: "ADMIN" },
-    update: { name, passwordHash, sessionVersion: { increment: 1 } },
+    update: { name, passwordHash, role: "ADMIN", sessionVersion: { increment: 1 } },
   });
   console.log(existing ? `Changed the password for ${email}. Older sessions are logged out.` : `Created a team login for ${email}.`);
 }

@@ -32,6 +32,20 @@ enum DeliveryStatus {
   SKIPPED // The lead was no longer New when the reminder was due
 }
 
+enum LeadSource {
+  WEBSITE
+  MANUAL // Added by a team member
+}
+
+enum ActivityType {
+  CREATED
+  NOTE
+  STATUS
+  OWNER
+  FOLLOW_UP
+  EDITED
+}
+
 model User {
   id             String   @id @default(cuid())
   name           String
@@ -41,6 +55,7 @@ model User {
   sessionVersion Int      @default(0) // Goes up when the password changes, which ends older sessions
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+  leads          Lead[]
 }
 
 model Lead {
@@ -52,10 +67,17 @@ model Lead {
   status      LeadStatus @default(NEW)
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
+  source      LeadSource @default(WEBSITE)
+  ownerId     String? // The team member who looks after this lead
+  owner       User?      @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  followUpOn  String? // A calendar day like 2027-01-31, without a time or time zone
   emails      EmailLog[]
+  activities  Activity[]
 
   @@index([status, createdAt])
   @@index([createdAt])
+  @@index([ownerId])
+  @@index([followUpOn])
 }
 
 model EmailLog {
@@ -76,6 +98,18 @@ model EmailLog {
   @@unique([leadId, emailType])
   @@index([deliveryStatus, nextAttemptAt])
   @@index([scheduledAt])
+}
+
+model Activity {
+  id        String       @id @default(cuid())
+  leadId    String
+  lead      Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  type      ActivityType
+  text      String
+  author    String // The name at that time, so the history stays complete when an account is removed
+  createdAt DateTime     @default(now())
+
+  @@index([leadId, createdAt])
 }
 
 model RateLimit {

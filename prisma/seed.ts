@@ -1,6 +1,6 @@
 import "dotenv/config";
 import type { DeliveryStatus, LeadStatus } from "../generated/prisma/client";
-import { DAY_MS } from "../lib/constants";
+import { DAY_MS, STATUS_LABELS } from "../lib/constants";
 import { prisma } from "../lib/prisma";
 
 // Made-up people. example.test can never receive mail, and 555-01xx numbers are reserved for fiction.
@@ -14,6 +14,17 @@ const people: [name: string, status: LeadStatus, hoursAgo: number][] = [
   ["Jonah Whitaker", "CONTACTED", 432], ["Leila Farouk", "LOST", 500], ["Victor Santos", "PURCHASED", 570], ["Zoe Papadakis", "CONTACTED", 660],
 ];
 
+// Days from today for a planned follow-up, and a made-up note.
+const followUps: Record<string, number> = { "Lucas Moreau": 0, "Marcus Lee": -1, "Hannah Pierce": 0, "Omar Haddad": 2, "Isabelle Laurent": 5 };
+const notes: Record<string, string> = {
+  "Lucas Moreau": "Asked for the price list. Wants to talk again this week.",
+  "Marcus Lee": "Did not pick up. Left a voicemail.",
+  "Omar Haddad": "Interested, but needs to ask a colleague first.",
+  "Sofia Reyes": "Bought after the demo call.",
+  "Emma Walsh": "Chose another product.",
+};
+const AUTHOR = "Sample Member";
+
 async function main() {
   const now = Date.now();
   let added = 0;
@@ -25,12 +36,21 @@ async function main() {
     const due = reminderAt.getTime() <= now;
     const reminder: DeliveryStatus = !due ? "PENDING" : status === "NEW" ? "SENT" : "SKIPPED";
     const failed = name === "Tariq Aziz"; // One failed email, so that state can be seen too
+    const updatedAt = status === "NEW" ? createdAt : new Date(createdAt.getTime() + Math.min(hoursAgo / 2, 20) * HOUR);
+    const day = followUps[name];
     await prisma.lead.create({
       data: {
-        name, email, status, createdAt,
+        name, email, status, createdAt, updatedAt,
+        followUpOn: day === undefined ? null : new Date(now + day * DAY_MS).toISOString().slice(0, 10),
+        activities: {
+          create: [
+            { type: "CREATED", text: "Signed up on the website", author: name, createdAt },
+            ...(status === "NEW" ? [] : [{ type: "STATUS" as const, text: `Changed the status from New to ${STATUS_LABELS[status]}`, author: AUTHOR, createdAt: updatedAt }]),
+            ...(notes[name] ? [{ type: "NOTE" as const, text: notes[name], author: AUTHOR, createdAt: new Date(updatedAt.getTime() + 60_000) }] : []),
+          ],
+        },
         phone: `(555) 555-01${String(i + 10)}`,
         phoneDigits: `55555501${i + 10}`,
-        updatedAt: status === "NEW" ? createdAt : new Date(createdAt.getTime() + Math.min(hoursAgo / 2, 20) * HOUR),
         emails: {
           create: [
             {

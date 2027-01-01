@@ -1,19 +1,27 @@
-import { fail, ok, readJson, refuseOtherSites, teamOnly } from "@/lib/api";
-import { getLead, updateLeadStatus } from "@/lib/leads";
-import { fieldErrors, statusSchema } from "@/lib/validation";
+import { adminOnly, fail, ok, readBody, teamOnly } from "@/lib/api";
+import { deleteLead, DuplicateEmailError, getLead, UnknownOwnerError, updateLead } from "@/lib/leads";
+import { leadChangesSchema } from "@/lib/validation";
 
 type Context = { params: Promise<{ id: string }> };
+const gone = () => fail(404, "This lead no longer exists.");
 
 export const GET = teamOnly<Context>(async (_request, { params }) => {
   const lead = await getLead((await params).id);
-  return lead ? ok(lead) : fail(404, "This lead no longer exists.");
+  return lead ? ok(lead) : gone();
 });
 
-export const PATCH = teamOnly<Context>(async (request, { params }) => {
-  const refused = refuseOtherSites(request);
-  if (refused) return refused;
-  const parsed = statusSchema.safeParse(await readJson(request));
-  if (!parsed.success) return fail(422, "Choose a valid status.", { fields: fieldErrors(parsed.error) });
-  const lead = await updateLeadStatus((await params).id, parsed.data.status);
-  return lead ? ok(lead) : fail(404, "This lead no longer exists.");
+/** Changes the status, owner, follow-up date or contact details. */
+export const PATCH = teamOnly<Context>(async (request, { params }, user) => {
+  const body = await readBody(request, leadChangesSchema);
+  if ("refused" in body) return body.refused;
+  try {
+    const lead = await updateLead((await params).id, body.data, user.name);
+    return lead ? ok(lead) : gone();
+  } catch (error) {
+    if (error instanceof DuplicateEmailError) return fail(409, "Another lead has this email address.", { fields: { email: "Another lead has this email address." } });
+    if (error instanceof UnknownOwnerError) return fail(422, "This team member no longer exists.");
+    throw error;
+  }
 });
+
+export const DELETE = adminOnly<Context>(async (_request, { params }) => ((await deleteLead((await params).id)) ? ok({ deleted: true }) : gone()));

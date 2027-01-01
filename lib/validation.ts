@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DELIVERY_STATUSES, EMAIL_TYPES, LEAD_STATUSES, PAGE_SIZE } from "./constants";
+import { DELIVERY_STATUSES, EMAIL_TYPES, LEAD_STATUSES, PAGE_SIZE, ROLES } from "./constants";
 
 const digits = (value: string) => value.replace(/\D/g, "");
 
@@ -28,7 +28,25 @@ export const leadSchema = z.object({
 export type LeadInput = z.infer<typeof leadSchema>;
 export type FieldErrors = Partial<Record<string, string>>;
 
-export const statusSchema = z.object({ status: z.enum(LEAD_STATUSES, "Choose a valid status.") });
+const id = z.string().min(1).max(40);
+const day = z.iso.date("Choose a valid date.");
+
+/** What the team may change on a lead. Only the given fields change. */
+export const leadChangesSchema = leadSchema
+  .extend({
+    status: z.enum(LEAD_STATUSES, "Choose a valid status."),
+    ownerId: id.nullable(),
+    followUpOn: day.nullable(),
+  })
+  .partial()
+  .refine((changes) => Object.keys(changes).length > 0, "Nothing was changed.");
+export type LeadChanges = z.infer<typeof leadChangesSchema>;
+
+export const manualLeadSchema = leadSchema.extend({ sendEmails: z.boolean().default(false) });
+
+export const noteSchema = z.object({
+  text: z.string("Write a note first.").trim().min(1, "Write a note first.").max(2000, "Use 2,000 characters or fewer."),
+});
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().min(1).max(254),
@@ -45,6 +63,17 @@ export const newUserSchema = z.object({
     .refine((v) => new TextEncoder().encode(v).length <= 72, "The password is too long (72 bytes at most)."),
 });
 
+export const newMemberSchema = newUserSchema.extend({ role: z.enum(ROLES, "Choose a role.") });
+export const memberChangesSchema = z
+  .object({ role: z.enum(ROLES, "Choose a role."), password: newUserSchema.shape.password })
+  .partial()
+  .refine((changes) => Object.keys(changes).length > 0, "Nothing was changed.");
+
+export const passwordChangeSchema = z.object({
+  current: z.string("Enter your current password.").min(1, "Enter your current password.").max(200),
+  password: newUserSchema.shape.password,
+});
+
 // Address bar values: anything invalid falls back to the default instead of failing.
 const page = z.coerce.number().int().min(1).max(100_000).catch(1);
 const q = z.string().trim().max(100).catch("");
@@ -52,6 +81,8 @@ const q = z.string().trim().max(100).catch("");
 export const leadQuerySchema = z.object({
   q,
   status: z.enum(LEAD_STATUSES).optional().catch(undefined),
+  // "me", "none" or the ID of a team member
+  owner: id.optional().catch(undefined),
   sort: z.enum(["newest", "oldest"]).catch("newest"),
   page,
   pageSize: z.coerce.number().int().min(1).max(100).catch(PAGE_SIZE),

@@ -28,5 +28,11 @@ export const DELIVERY_LABELS: Record<DeliveryStatus, string> = {
   SKIPPED: "Skipped",
 };
 
+export const ROLES = ["ADMIN", "MEMBER"] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_LABELS: Record<Role, string> = { ADMIN: "Admin", MEMBER: "Member" };
+
+export type ActivityType = "CREATED" | "NOTE" | "STATUS" | "OWNER" | "FOLLOW_UP" | "EDITED";
+
 export const PAGE_SIZE = 10;
 export const DAY_MS = 24 * 60 * 60 * 1000;
